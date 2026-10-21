@@ -51,7 +51,7 @@ class RipService : Service() {
     private val detachReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (job?.isActive == true) {
-                Tasks.log("ドライブが取り外されました")
+                Tasks.log(t(R.string.log_drive_detached))
                 job?.cancel()
             }
         }
@@ -113,15 +113,15 @@ class RipService : Service() {
                     ).run()
                 }
                 Tasks.log("")
-                Tasks.log("終了")
+                Tasks.log(t(R.string.log_finished))
             } catch (e: CancellationException) {
                 cancelled = true
                 Tasks.log("")
-                Tasks.log("中止しました（作りかけのファイルは削除しました）")
+                Tasks.log(t(R.string.log_cancelled_cleaned))
             } catch (e: Exception) {
                 error = e.message ?: e.javaClass.simpleName
                 Tasks.log("")
-                Tasks.log("✗ 中断: $error")
+                Tasks.log(t(R.string.log_aborted, error))
             } finally {
                 Tasks.end(
                     when {
@@ -163,7 +163,7 @@ class RipService : Service() {
             this, 0, Intent(this, RipService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE,
         )
         val text = progress?.let {
-            val remaining = it.remainingSeconds?.toInt()?.let { s -> "残り %d:%02d".format(s / 60, s % 60) } ?: ""
+            val remaining = it.remainingSeconds?.toInt()?.let { s -> t(R.string.time_left, s / 60, s % 60) } ?: ""
             "%s  %.1f%%  %s".format(it.label, it.fraction * 100, remaining)
         } ?: message ?: getString(R.string.preparing)
         return NotificationCompat.Builder(this, CHANNEL_PROGRESS)

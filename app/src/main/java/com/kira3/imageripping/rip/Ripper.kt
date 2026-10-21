@@ -7,6 +7,8 @@ import kotlinx.coroutines.ensureActive
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** 吸い出しの進捗。 */
 data class RipProgress(
@@ -139,14 +141,14 @@ class SectorCopier(
 
     private fun readSingle(lba: Int): ByteArray {
         repeat(FAST_RETRIES) { tryRead(lba, 1)?.let { return it } }
-        log("  LBA $lba: 読み取りエラー、低速で再試行します")
+        log(t(R.string.log_lba_retry, lba))
         setSpeed(SLOW_SPEED_KBPS)
         try {
-            repeat(SLOW_RETRIES) { tryRead(lba, 1)?.let { log("  LBA $lba: 回復 ✓"); return it } }
+            repeat(SLOW_RETRIES) { tryRead(lba, 1)?.let { log(t(R.string.log_lba_recovered, lba)); return it } }
         } finally {
             setSpeed(Cdb.SPEED_MAX)
         }
-        log("  ⚠ LBA $lba: 読めませんでした（ゼロで埋めます）")
+        log(t(R.string.log_lba_zero, lba))
         badSectors += lba
         return ByteArray(sectorSize)
     }

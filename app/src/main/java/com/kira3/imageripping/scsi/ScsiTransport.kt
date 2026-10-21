@@ -1,5 +1,8 @@
 package com.kira3.imageripping.scsi
 
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
+
 /** SCSIコマンドを1つ送って結果を受け取るための抽象。USB以外の経路に差し替えられるようにしておく。 */
 interface ScsiTransport {
     /**
@@ -23,16 +26,16 @@ data class SenseData(val key: Int, val asc: Int, val ascq: Int) {
         "SK=%X ASC=%02X ASCQ=%02X (%s)".format(key, asc, ascq, describe())
 
     private fun describe(): String = when {
-        isNoMedium -> "ディスクがありません"
-        isBecomingReady -> "準備中"
-        key == 0x06 && asc == 0x28 -> "メディアが交換されました"
-        key == 0x06 && asc == 0x29 -> "リセット発生"
-        key == 0x05 && asc == 0x20 -> "未対応のコマンド"
-        key == 0x05 && asc == 0x24 -> "CDBのフィールドが不正"
-        key == 0x05 && asc == 0x64 -> "このトラックでは不正なモード"
-        key == 0x03 -> "メディアエラー"
-        key == 0x04 -> "ハードウェアエラー"
-        else -> SENSE_KEY_NAMES.getOrElse(key) { "不明" }
+        isNoMedium -> t(R.string.sense_no_medium)
+        isBecomingReady -> t(R.string.sense_becoming_ready)
+        key == 0x06 && asc == 0x28 -> t(R.string.sense_medium_changed)
+        key == 0x06 && asc == 0x29 -> t(R.string.sense_reset)
+        key == 0x05 && asc == 0x20 -> t(R.string.sense_unsupported_cmd)
+        key == 0x05 && asc == 0x24 -> t(R.string.sense_bad_cdb)
+        key == 0x05 && asc == 0x64 -> t(R.string.sense_bad_mode)
+        key == 0x03 -> t(R.string.sense_medium_error)
+        key == 0x04 -> t(R.string.sense_hw_error)
+        else -> SENSE_KEY_NAMES.getOrElse(key) { t(R.string.unknown_value) }
     }
 
     companion object {
@@ -58,4 +61,4 @@ data class SenseData(val key: Int, val asc: Int, val ascq: Int) {
 open class ScsiException(message: String) : Exception(message)
 
 class ScsiCheckConditionException(val opcode: Int, val sense: SenseData?) :
-    ScsiException("コマンド 0x%02X 失敗: %s".format(opcode, sense ?: "センス取得不可"))
+    ScsiException(t(R.string.err_command_failed, opcode, sense ?: t(R.string.sense_unavailable)))

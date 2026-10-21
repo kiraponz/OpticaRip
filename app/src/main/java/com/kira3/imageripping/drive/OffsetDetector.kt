@@ -3,6 +3,8 @@ package com.kira3.imageripping.drive
 import com.kira3.imageripping.scsi.Cdb
 import com.kira3.imageripping.scsi.RawSector
 import com.kira3.imageripping.scsi.ScsiTransport
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /**
  * 結合オフセット（ドライブの読み取りオフセット + ディスクの書き込みオフセット）をディスクから求める。
@@ -32,9 +34,9 @@ object OffsetDetector {
                 30_000,
             )
         } catch (e: Exception) {
-            return Result.Failed("データセクタを音声として読めません（${e.message}）")
+            return Result.Failed(t(R.string.offset_err_audio_read, e.message))
         }
-        if (data.size < 2 * RawSector.SIZE) return Result.Failed("応答が短すぎます（${data.size}バイト）")
+        if (data.size < 2 * RawSector.SIZE) return Result.Failed(t(R.string.offset_err_short, data.size))
         return analyze(data, lba)
     }
 
@@ -51,9 +53,9 @@ object OffsetDetector {
         }
         // スクランブル解除済み・位置合わせ済みで返すドライブだと、ヘッダがそのまま読める
         if (hasSyncAt(data, 0) && data[15].toInt() in 1..2) {
-            return Result.Failed("ドライブが音声読み取りでもデータを整形して返すため検出できません")
+            return Result.Failed(t(R.string.offset_err_formatted))
         }
-        return Result.Failed("Sync パターンが見つかりません")
+        return Result.Failed(t(R.string.offset_err_no_sync))
     }
 
     private val SYNC = byteArrayOf(0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0)

@@ -509,7 +509,7 @@ private fun Dialogs(ui: MainUiState, question: Tasks.OverwriteQuestion?, actions
                     ui.dats.forEach {
                         Column {
                             Text(it.name, style = MaterialTheme.typography.bodyLarge)
-                            Text("${it.version}（${it.games} タイトル）", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.dat_entry_summary, it.version, it.games), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

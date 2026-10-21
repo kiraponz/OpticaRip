@@ -12,6 +12,8 @@ import java.io.StringReader
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.SAXParserFactory
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** DATに載っている1ファイル分の情報。 */
 data class DatRom(val game: String, val name: String, val size: Long, val crc: String, val sha1: String)
@@ -32,7 +34,7 @@ object DatParser {
      * ZIP の中の ZIP（機種ごとのZIPをまとめたもの）も読む。
      */
     fun read(input: InputStream, onDat: (Dat) -> Unit) {
-        if (readEntries(input, onDat, depth = 0) == 0) throw DatFormatException("ZIPの中に .dat ファイルがありません")
+        if (readEntries(input, onDat, depth = 0) == 0) throw DatFormatException(t(R.string.err_zip_no_dat))
     }
 
     /** 読んだDATの数を返す。 */
@@ -66,10 +68,10 @@ object DatParser {
         try {
             SAXParserFactory.newInstance().newSAXParser().parse(input, handler)
         } catch (e: org.xml.sax.SAXException) {
-            throw DatFormatException("DATとして読めません: ${e.message}")
+            throw DatFormatException(t(R.string.err_dat_unreadable, e.message))
         }
-        if (handler.roms.isEmpty()) throw DatFormatException("DATにファイルの情報がありません")
-        return Dat(handler.headerName.ifBlank { "不明なDAT" }, handler.headerVersion, handler.roms)
+        if (handler.roms.isEmpty()) throw DatFormatException(t(R.string.err_dat_empty))
+        return Dat(handler.headerName.ifBlank { t(R.string.dat_unknown_name) }, handler.headerVersion, handler.roms)
     }
 
     private class Handler : DefaultHandler() {
@@ -135,7 +137,7 @@ class DatStore(private val dir: File) {
         }
         if (!temp.renameTo(file)) {
             temp.delete()
-            throw IOException("DATを保存できませんでした")
+            throw IOException(t(R.string.err_dat_save))
         }
         return Entry(dat.name, dat.version, dat.gameCount, file)
     }
@@ -228,16 +230,16 @@ class RedumpIndex(val dats: List<Dat>) {
 
     /** 照合してファイルごとの結果と総合の結果を [say] で出し、総合の結果を返す。 */
     fun report(files: List<FileHashes>, say: (String) -> Unit): RedumpMatch {
-        say("■ Redump照合（${dats.joinToString { it.name }}）")
+        say(t(R.string.log_redump_header, dats.joinToString { it.name }))
         files.forEach { file ->
             val rom = lookup(file)
-            say(if (rom != null) "  ✓ ${file.fileName}\n      = ${rom.name}" else "  ✗ ${file.fileName}（DATに一致なし）")
+            say(if (rom != null) t(R.string.log_dat_hit, file.fileName, rom.name) else t(R.string.log_dat_miss, file.fileName))
         }
         val match = match(files)
         when (match) {
-            is RedumpMatch.Verified -> say("一致: ${match.game} ✓")
-            is RedumpMatch.Partial -> say("⚠ 一部のみ一致（${match.matched}/${match.total}ファイル）: ${match.games.joinToString(" / ")}")
-            RedumpMatch.NotFound -> say("⚠ 一致するディスクがありません（未登録のディスクか、正しく読めていない可能性があります）")
+            is RedumpMatch.Verified -> say(t(R.string.log_match, match.game))
+            is RedumpMatch.Partial -> say(t(R.string.log_partial_match, match.matched, match.total, match.games.joinToString(" / ")))
+            RedumpMatch.NotFound -> say(t(R.string.log_no_disc_match))
         }
         return match
     }

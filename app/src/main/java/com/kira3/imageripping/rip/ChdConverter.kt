@@ -9,6 +9,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** 変換結果。 */
 data class ChdResult(val path: String, val chdBytes: Long, val sourceBytes: Long)
@@ -27,27 +29,27 @@ class ChdConverter(
     private val confirmOverwrite: suspend (conflicts: List<String>, stage: ConflictStage) -> OverwriteChoice,
 ) {
     suspend fun convert(disc: SavedDisc): ChdResult {
-        log("■ CHD変換: ${disc.name}")
-        disc.missing.firstOrNull()?.let { throw RipException("CUEに書かれたファイルがありません: $it") }
-        if (disc.images.isEmpty()) throw RipException("変換するファイルがありません")
+        log(t(R.string.log_chd_header, disc.name))
+        disc.missing.firstOrNull()?.let { throw RipException(t(R.string.err_cue_missing, it)) }
+        if (disc.images.isEmpty()) throw RipException(t(R.string.err_nothing_to_convert))
         val files = disc.images.associateBy { it.name }
-        files.values.firstOrNull { it.size < 0 }?.let { throw RipException("${it.name} の大きさが分かりません") }
+        files.values.firstOrNull { it.size < 0 }?.let { throw RipException(t(R.string.err_unknown_size, it.name)) }
 
         val cdPlan = disc.cue?.let { cue ->
             val plan = ChdEncoder.plan(CueParser.parse(finder.readCue(cue))) { name ->
-                val file = files[name] ?: throw RipException("CUEに書かれたファイルがありません: $name")
-                if (file.size % CdZlibCodec.MAIN != 0L) throw RipException("$name の大きさが2352バイトの倍数ではありません")
+                val file = files[name] ?: throw RipException(t(R.string.err_cue_missing, name))
+                if (file.size % CdZlibCodec.MAIN != 0L) throw RipException(t(R.string.err_not_multiple_2352, name))
                 (file.size / CdZlibCodec.MAIN).toInt()
             }
             plan.forEach {
-                log("トラック %02d %-9s %dフレーム（プリギャップ %d）".format(it.number, it.chdType, it.frames, it.pregap))
+                log(t(R.string.log_chd_track, it.number, it.chdType, it.frames, it.pregap))
             }
             plan
         }
         if (cdPlan == null) {
             val image = disc.images.singleOrNull()?.takeIf { it.extension in ISO_EXTENSIONS }
-                ?: throw RipException("BINをCHDにするにはCUEが必要です")
-            log("2048バイト/セクタのイメージとして変換します（DVD形式のCHD）")
+                ?: throw RipException(t(R.string.err_need_cue))
+            log(t(R.string.log_chd_dvd))
             return write(disc, image.size) { out, temp, onBytes, check ->
                 open(image).use { ChdEncoder.encodeDvd(it, image.size, temp, out, onBytes, check) }
             }
@@ -59,7 +61,7 @@ class ChdConverter(
             ChdEncoder.encodeCd(cdPlan, { open(files.getValue(it)) }, temp, out, onBytes, check, stats)
         }
         val dataFrames = cdPlan.filter { !it.isAudio }.sumOf { it.frames.toLong() }
-        log("ECCを省いたセクタ: ${stats.eccFrames} / データトラック $dataFrames")
+        log(t(R.string.log_chd_ecc, stats.eccFrames, dataFrames))
         return result
     }
 
@@ -74,17 +76,17 @@ class ChdConverter(
         var replace = false
         val conflicts = fileName(name).filter(output::exists)
         if (conflicts.isNotEmpty()) {
-            log("保存先に同名のファイルがあります: ${conflicts.joinToString()}")
+            log(t(R.string.log_conflict, conflicts.joinToString()))
             when (confirmOverwrite(conflicts, ConflictStage.BEFORE_RIP)) {
                 OverwriteChoice.OVERWRITE -> {
-                    log("→ 上書きします（変換が成功したときだけ置き換えます）")
+                    log(t(R.string.log_chd_overwrite))
                     replace = true
                 }
                 OverwriteChoice.RENAME -> {
                     name = availableName(name, fileName, output::exists)
-                    log("→ 別名で保存します: $name")
+                    log(t(R.string.log_save_as, name))
                 }
-                OverwriteChoice.CANCEL -> throw CancellationException("同名のファイルがあるため中止しました")
+                OverwriteChoice.CANCEL -> throw CancellationException(t(R.string.err_cancel_conflict))
             }
         }
         val path = fileName(name).single()
@@ -99,7 +101,7 @@ class ChdConverter(
             if (now - lastReport > 200_000_000 || done >= total) {
                 lastReport = now
                 val seconds = (now - startedAt) / 1e9
-                onProgress(RipProgress("CHD変換", done, total, seconds, done / seconds.coerceAtLeast(0.001)))
+                onProgress(RipProgress(t(R.string.progress_chd), done, total, seconds, done / seconds.coerceAtLeast(0.001)))
             }
         }
         val temp = File.createTempFile("chd", ".tmp", tempDir)
@@ -109,7 +111,7 @@ class ChdConverter(
             output.commit()
             val seconds = (System.nanoTime() - startedAt) / 1e9
             val sourceBytes = disc.images.sumOf { it.size }
-            log("完了: %d分%02d秒".format(seconds.toInt() / 60, seconds.toInt() % 60))
+            log(t(R.string.log_done_time, seconds.toInt() / 60, seconds.toInt() % 60))
             log("%s  %.1f MiB → %.1f MiB（%.0f%%）".format(
                 path.substringAfterLast('/'), sourceBytes / 1_048_576.0, counter.count / 1_048_576.0,
                 counter.count * 100.0 / sourceBytes.coerceAtLeast(1),
@@ -124,7 +126,7 @@ class ChdConverter(
     }
 
     private fun open(file: SavedFile): InputStream =
-        resolver.openInputStream(file.uri) ?: throw IOException("${file.name} を開けません")
+        resolver.openInputStream(file.uri) ?: throw IOException(t(R.string.err_cannot_open, file.name))
 
     private val SavedFile.extension get() = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 

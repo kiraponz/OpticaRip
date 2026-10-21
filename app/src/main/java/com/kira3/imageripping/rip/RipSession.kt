@@ -12,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 class RipException(message: String) : Exception(message)
 
@@ -65,15 +67,15 @@ class RipSession(
 
     private suspend fun rip(): RipResult {
         val inquiry = drive.inquiry()
-        say("ドライブ: ${inquiry.vendor} ${inquiry.product} (${inquiry.revision})")
+        say(t(R.string.log_drive, inquiry.vendor, inquiry.product, inquiry.revision))
         when (drive.waitUntilReady()) {
             OpticalDrive.ReadyState.READY -> Unit
-            OpticalDrive.ReadyState.NO_MEDIUM -> throw RipException("ディスクが入っていません")
-            OpticalDrive.ReadyState.TIMEOUT -> throw RipException("ドライブが準備完了になりませんでした")
+            OpticalDrive.ReadyState.NO_MEDIUM -> throw RipException(t(R.string.err_no_disc))
+            OpticalDrive.ReadyState.TIMEOUT -> throw RipException(t(R.string.err_drive_not_ready))
         }
         val profile = runCatching { drive.currentProfile() }.getOrNull()
         val toc = drive.readToc()
-        profile?.let { say("ディスク: ${Profiles.name(it)}") }
+        profile?.let { say(t(R.string.log_disc, Profiles.name(it))) }
 
         val isCd = profile?.let { Profiles.isCd(it) } ?: ((toc.leadOut?.lba ?: Int.MAX_VALUE) < 400_000)
         return if (isCd) ripCd(toc) else ripIso()
@@ -96,7 +98,7 @@ class RipSession(
 
         say("")
         layout.tracks.forEach {
-            say("トラック %02d %-11s LBA %d〜%d（%dセクタ、プリギャップ %d）".format(
+            say(t(R.string.log_track_row, 
                 it.number, it.cueType, it.fileStart, it.end - 1, it.sectors, it.pregap,
             ))
         }
@@ -109,7 +111,7 @@ class RipSession(
         // データトラックはサブチャネルも読み、Q を意図的に壊した保護（LibCrypt など）を探す
         // LibCrypt は PS1 専用なので、ほかの機種では調べない（Q の誤りを保護と取り違える）
         val isPs1 = disc.system == DiscSystem.PS1
-        if (firstData != null && !isPs1) say("PlayStation のディスクではないため、サブチャネル保護（LibCrypt）は調べません")
+        if (firstData != null && !isPs1) say(t(R.string.log_no_libcrypt_check))
         val scanner = if (firstData != null && isPs1 && supportsRawSub(firstData.lba + 16)) SubchannelScanner() else null
         val dataCopier = scanner?.let {
             SectorCopier(RawSector.SIZE, { lba, count -> readDataWithScan(it, lba, count) }, drive::setSpeed, ::say)
@@ -121,12 +123,12 @@ class RipSession(
         val hashes = layout.tracks.map { track ->
             val fileName = fileNames(name)[layout.tracks.indexOf(track)]
             say("")
-            say("トラック ${track.number} を吸い出し中 → $fileName")
+            say(t(R.string.log_ripping_track, track.number, fileName))
             val hasher = Hasher()
             HashingOutputStream(output.create(fileName, replace = replace), hasher).use { out ->
                 val onSectors = { count: Int ->
                     done += count
-                    report("トラック ${track.number}/${layout.tracks.size}", done, total, RawSector.SIZE, startedAt)
+                    report(t(R.string.progress_track, track.number, layout.tracks.size), done, total, RawSector.SIZE, startedAt)
                 }
                 // データトラックはドライブがセクタ境界に揃えて返すので、ずらすのは音声トラックだけ
                 if (track.isAudio && shift != 0) {
@@ -148,7 +150,7 @@ class RipSession(
             if (protectedSectors.isNotEmpty()) {
                 val sbiPath = fileNames(finalName)[layout.tracks.size + 1]
                 output.create(sbiPath, replace = replace).use { it.write(SbiFile.build(protectedSectors)) }
-                say("  → ${sbiPath.substringAfterLast('/')} を書き出しました（${protectedSectors.size}セクタ）")
+                say(t(R.string.log_sbi_written, sbiPath.substringAfterLast('/'), protectedSectors.size))
             }
             checkCue(Hasher().apply { update(cue) }.finish(cuePath))
         }
@@ -158,14 +160,14 @@ class RipSession(
         val capacity = drive.readCapacity()
         val fileNames = { base: String -> listOf("$base.iso", "$base.log") }
         val name = resolveConflicts(detectName(identify(0) { drive.read2048(it) }), fileNames)
-        say("${capacity.sectors}セクタ × 2048バイト")
+        say(t(R.string.log_capacity, capacity.sectors))
 
         val copier = SectorCopier(2048, drive::read2048, drive::setSpeed, ::say, sectorsPerRead = 32)
         val fileName = "$name.iso"
         val startedAt = System.nanoTime()
         val hasher = Hasher()
         say("")
-        say("吸い出し中 → $fileName")
+        say(t(R.string.log_ripping, fileName))
         HashingOutputStream(output.create(fileName, replace = replace), hasher).use { out ->
             var done = 0L
             copier.copy(0, capacity.sectors.toInt(), out) { count ->
@@ -191,11 +193,11 @@ class RipSession(
     ): RipResult {
         val seconds = (System.nanoTime() - startedAt) / 1e9
         say("")
-        say("完了: %d分%02d秒".format(seconds.toInt() / 60, seconds.toInt() % 60))
+        say(t(R.string.log_done_time, seconds.toInt() / 60, seconds.toInt() % 60))
         if (bad.isEmpty()) {
-            say("読み取りエラーなし ✓")
+            say(t(R.string.log_no_read_errors))
         } else {
-            say("⚠ 読めなかったセクタ ${bad.size}個: ${bad.take(20).joinToString()}${if (bad.size > 20) " …" else ""}")
+            say(t(R.string.log_bad_sectors, bad.size, bad.take(20).joinToString(), if (bad.size > 20) " …" else ""))
         }
         val match = verify(hashes)
         var finalName = if (match is RedumpMatch.Verified && bad.isEmpty()) applyRedumpName(name, match, hashes, fileNames) else name
@@ -222,28 +224,28 @@ class RipSession(
         val expected = fileNames(base)
         val redumpNames = hashes.map { redump?.lookup(it)?.name }
         if (hashes.indices.any { redumpNames[it] != expected[it].substringAfterLast('/') }) {
-            say("⚠ Redumpのファイル名が想定と違う形式のため、名前は変えません（${redumpNames.joinToString()}）")
+            say(t(R.string.log_redump_name_format, redumpNames.joinToString()))
             return name
         }
         var replaceExisting = false
         val conflicts = expected.filter(output::exists)
         if (conflicts.isNotEmpty()) {
-            say("Redumpの名前のファイルが既にあります: ${conflicts.joinToString()}")
+            say(t(R.string.log_redump_name_exists, conflicts.joinToString()))
             when (confirmOverwrite(conflicts, ConflictStage.REDUMP_NAME)) {
                 OverwriteChoice.OVERWRITE -> {
-                    say("→ 上書きします")
+                    say(t(R.string.log_will_overwrite))
                     replaceExisting = true
                 }
                 OverwriteChoice.RENAME -> base = availableName(base, fileNames, output::exists)
                 OverwriteChoice.CANCEL -> {
-                    say("→ 名前は変えません")
+                    say(t(R.string.log_keep_name))
                     return name
                 }
             }
         }
         hashes.forEachIndexed { i, file -> output.rename(file.fileName, fileNames(base)[i], replaceExisting) }
         replace = replaceExisting
-        say("Redumpの名前で保存します: $base")
+        say(t(R.string.log_save_redump_name, base))
         return base
     }
 
@@ -256,14 +258,14 @@ class RipSession(
     ): String {
         val conflicts = fileNames(intended).filter(output::exists)
         val overwrite = conflicts.isEmpty() || run {
-            say("保存先に同名のファイルがあります: ${conflicts.joinToString()}")
+            say(t(R.string.log_conflict, conflicts.joinToString()))
             confirmOverwrite(conflicts, ConflictStage.AFTER_RIP) == OverwriteChoice.OVERWRITE
         }
         if (!overwrite) {
-            say("→ 別名で保存します: $temporary")
+            say(t(R.string.log_save_as, temporary))
             return temporary
         }
-        if (conflicts.isNotEmpty()) say("→ 上書きします")
+        if (conflicts.isNotEmpty()) say(t(R.string.log_will_overwrite))
         hashes.forEachIndexed { i, file -> output.rename(file.fileName, fileNames(intended)[i], replace = true) }
         replace = true
         return intended
@@ -272,7 +274,7 @@ class RipSession(
     /** CUEもRedumpに載っているものと同じか確かめる（名前を変えたときだけ一致しうる）。 */
     private fun checkCue(cue: FileHashes) {
         val index = redump?.takeUnless { it.isEmpty } ?: return
-        if (index.lookup(cue) != null) say("  ✓ ${cue.fileName}（CUEもRedumpと一致）")
+        if (index.lookup(cue) != null) say(t(R.string.log_cue_match, cue.fileName))
     }
 
     private fun verify(hashes: List<FileHashes>): RedumpMatch? {
@@ -322,14 +324,14 @@ class RipSession(
                 lastError = e
             }
         }
-        say("⚠ このドライブはリードアウトを読めないため、最後のトラックの末尾${count}セクタ分をゼロで埋めます（${lastError?.sense}）")
-        say("  オフセット補正でリードアウトにはみ出す音声が欠けるので、Redumpと一致しないことがあります")
+        say(t(R.string.log_no_leadout_read, count, lastError?.sense))
+        say(t(R.string.log_leadout_note))
         return ByteArray(0)
     }
 
     private fun supportsRawSub(lba: Int): Boolean {
         val ok = runCatching { drive.readRawWithSub(lba).size == OpticalDrive.RAW_WITH_SUB_SIZE }.getOrDefault(false)
-        if (!ok) say("⚠ ドライブがサブチャネル（P-W）を読めないため、LibCryptなどの保護は調べません")
+        if (!ok) say(t(R.string.log_no_subchannel))
         return ok
     }
 
@@ -348,14 +350,14 @@ class RipSession(
     private fun confirmProtection(scanner: SubchannelScanner): List<SubchannelScanner.Suspect> {
         say("")
         if (scanner.suspectCount == 0) {
-            say("サブチャネル保護（LibCrypt など）: なし")
+            say(t(R.string.log_subch_none))
             return emptyList()
         }
         if (scanner.suspectCount > MAX_SUSPECTS) {
-            say("⚠ サブチャネルの誤りが多すぎるため（${scanner.suspectCount}セクタ）、保護の判定をしません。ドライブがサブチャネルを正しく読めていない可能性があります")
+            say(t(R.string.log_subch_too_many, scanner.suspectCount))
             return emptyList()
         }
-        say("サブチャネルの誤り ${scanner.suspectCount}セクタを読み直して確認中…")
+        say(t(R.string.log_subch_recheck, scanner.suspectCount))
         val confirmed = scanner.confirm({ lba, count ->
             runCatching {
                 val data = drive.readRawWithSub(maxOf(lba, 0), count)
@@ -367,28 +369,28 @@ class RipSession(
             }.getOrNull()?.takeIf { lba >= 0 }
         })
         if (confirmed.isEmpty()) {
-            say("サブチャネル保護（LibCrypt など）: なし（${scanner.suspectCount}セクタは読み取りの誤りでした）")
+            say(t(R.string.log_subch_none_errors, scanner.suspectCount))
         } else {
-            say("サブチャネル保護（LibCrypt など）: ${confirmed.size}セクタ ✓")
+            say(t(R.string.log_subch_found, confirmed.size))
             say("  " + confirmed.joinToString(" ") { SbiFile.msfText(it.lba) })
             val transient = scanner.suspectCount - confirmed.size
-            if (transient > 0) say("  （ほかに ${transient}セクタは読み取りの誤りでした）")
+            if (transient > 0) say(t(R.string.log_subch_transient, transient))
         }
         return confirmed
     }
 
     private fun detectOffset(dataLba: Int?): Int {
         if (dataLba == null) {
-            say("⚠ データトラックがないためオフセットを検出できません。補正なしで吸い出します")
+            say(t(R.string.log_no_data_track))
             return 0
         }
         return when (val result = OffsetDetector.detect(drive.transport, dataLba + 16)) {
             is OffsetDetector.Result.Detected -> {
-                say("オフセット補正: %+dサンプル（ディスクから検出）".format(result.samples))
+                say(t(R.string.log_offset, result.samples))
                 result.shiftBytes
             }
             is OffsetDetector.Result.Failed -> {
-                say("⚠ オフセットを検出できません: ${result.reason}。音声トラックは補正なしで吸い出します")
+                say(t(R.string.log_offset_fail, result.reason))
                 0
             }
         }
@@ -400,25 +402,25 @@ class RipSession(
         if (conflicts.isEmpty()) return name
         if (decideNameAfterRip) {
             val temporary = availableName(name, fileNames, output::exists)
-            say("保存先に同名のファイルがあります。いったん「$temporary」で保存し、吸い出し後に名前を決めます")
+            say(t(R.string.log_conflict_temp, temporary))
             intendedName = name
             return temporary
         }
-        say("保存先に同名のファイルがあります: ${conflicts.joinToString()}")
+        say(t(R.string.log_conflict, conflicts.joinToString()))
         return when (confirmOverwrite(conflicts, ConflictStage.BEFORE_RIP)) {
             OverwriteChoice.OVERWRITE -> {
-                say("→ 上書きします（吸い出しが成功したときだけ置き換えます）")
+                say(t(R.string.log_overwrite_on_success))
                 replace = true
                 name
             }
-            OverwriteChoice.RENAME -> availableName(name, fileNames, output::exists).also { say("→ 別名で保存します: $it") }
-            OverwriteChoice.CANCEL -> throw CancellationException("同名のファイルがあるため中止しました")
+            OverwriteChoice.RENAME -> availableName(name, fileNames, output::exists).also { say(t(R.string.log_save_as, it)) }
+            OverwriteChoice.CANCEL -> throw CancellationException(t(R.string.err_cancel_conflict))
         }
     }
 
     private fun identify(dataStart: Int?, readUserData: (Int) -> ByteArray): DiscId {
         val disc = dataStart?.let { runCatching { GameId.identify(it, readUserData) }.getOrNull() } ?: DiscId(null, null)
-        say("機種: ${disc.system?.label ?: "不明"}")
+        say(t(R.string.log_system, disc.system?.label ?: t(R.string.unknown_value)))
         return disc
     }
 
@@ -426,7 +428,7 @@ class RipSession(
         val id = disc.name
         val name = id?.let(GameId::sanitize)?.ifBlank { null }
             ?: "disc_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        say("名前: $name${if (id == null) "（型番を検出できませんでした）" else ""}")
+        say(t(R.string.log_name, name, if (id == null) t(R.string.log_no_serial) else ""))
         return name
     }
 
@@ -435,7 +437,7 @@ class RipSession(
         val probe = if (track == toc.tracks.first()) track.lba + 16 else track.lba
         val mode = runCatching { RawSector.mode(drive.readRaw(probe)) }.getOrNull()
         if (mode != 1 && mode != 2) {
-            say("⚠ トラック ${track.track} のモードを判定できません。Mode 1 とみなします")
+            say(t(R.string.log_mode_unknown, track.track))
             return 1
         }
         return mode
@@ -460,7 +462,7 @@ class RipSession(
         }
         Pregap.detect(track.track, track.lba, frames)?.let { return it }
         val guess = Pregap.fallback(previous.isData, !track.isData)
-        say("⚠ トラック ${track.track} のプリギャップをサブチャネルから検出できません。${guess}セクタと推定します")
+        say(t(R.string.log_pregap_guess, track.track, guess))
         return guess
     }
 
@@ -473,7 +475,7 @@ class RipSession(
     }
 
     private fun logHashes(hashes: FileHashes) {
-        say("  サイズ ${hashes.size}")
+        say(t(R.string.log_size, hashes.size))
         say("  CRC32  ${hashes.crc32}")
         say("  MD5    ${hashes.md5}")
         say("  SHA-1  ${hashes.sha1}")

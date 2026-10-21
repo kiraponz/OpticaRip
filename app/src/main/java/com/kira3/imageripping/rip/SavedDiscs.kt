@@ -8,6 +8,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
 import java.util.Locale
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** 保存済みの1ファイル。 */
 data class SavedFile(val name: String, val uri: Uri, val size: Long)
@@ -120,7 +122,7 @@ class SavedDiscFinder(private val resolver: ContentResolver) {
     }
 
     private fun readText(file: SavedFile): String =
-        resolver.openInputStream(file.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException("${file.name} を開けません")
+        resolver.openInputStream(file.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException(t(R.string.err_cannot_open, file.name))
 
     /** [file] のハッシュを計算する。[onBytes] には読んだバイト数を渡す。 */
     suspend fun hash(file: SavedFile, onBytes: (Int) -> Unit): FileHashes {
@@ -134,7 +136,7 @@ class SavedDiscFinder(private val resolver: ContentResolver) {
                 hasher.update(buffer, 0, n)
                 onBytes(n)
             }
-        } ?: throw IOException("${file.name} を開けません")
+        } ?: throw IOException(t(R.string.err_cannot_open, file.name))
         return hasher.finish(file.name)
     }
 }
@@ -147,9 +149,9 @@ class SavedDiscVerifier(
     private val onProgress: (RipProgress) -> Unit,
 ) {
     suspend fun verify(disc: SavedDisc): RedumpMatch {
-        log("■ 照合: ${disc.name}")
-        disc.missing.forEach { log("⚠ CUEに書かれたファイルがありません: $it") }
-        if (disc.images.isEmpty()) throw IOException("照合するファイルがありません")
+        log(t(R.string.log_verify_header, disc.name))
+        disc.missing.forEach { log(t(R.string.log_cue_missing_file, it)) }
+        if (disc.images.isEmpty()) throw IOException(t(R.string.err_nothing_to_verify))
 
         val total = disc.totalBytes
         var done = 0L
@@ -157,14 +159,14 @@ class SavedDiscVerifier(
         var lastReport = 0L
         val files = disc.images + listOfNotNull(disc.cue)
         val hashes = files.mapIndexed { i, file ->
-            log("${file.name} を計算中…")
+            log(t(R.string.log_hashing, file.name))
             finder.hash(file) { n ->
                 done += n
                 val now = System.nanoTime()
                 if (now - lastReport > 200_000_000) {
                     lastReport = now
                     val seconds = (now - startedAt) / 1e9
-                    onProgress(RipProgress("照合 ${i + 1}/${files.size}", done, total, seconds, done / seconds.coerceAtLeast(0.001)))
+                    onProgress(RipProgress(t(R.string.progress_verify, i + 1, files.size), done, total, seconds, done / seconds.coerceAtLeast(0.001)))
                 }
             }.also {
                 log("  CRC32 ${it.crc32}  SHA-1 ${it.sha1}")
@@ -174,7 +176,7 @@ class SavedDiscVerifier(
         val images = hashes.take(disc.images.size)
         val match = index.report(images, log)
         hashes.getOrNull(disc.images.size)?.let { cue ->
-            log(if (index.lookup(cue) != null) "  ✓ ${cue.fileName}（CUEもRedumpと一致）" else "  - ${cue.fileName}（CUEはRedumpと異なります。ファイル名が違うと一致しません）")
+            log(if (index.lookup(cue) != null) t(R.string.log_cue_match, cue.fileName) else t(R.string.log_cue_differs, cue.fileName))
         }
         return match
     }

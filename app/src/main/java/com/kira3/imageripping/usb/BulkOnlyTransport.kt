@@ -7,6 +7,8 @@ import com.kira3.imageripping.scsi.ScsiTransport
 import com.kira3.imageripping.scsi.SenseData
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /**
  * USB Mass Storage Bulk-Only Transport。
@@ -32,7 +34,7 @@ class BulkOnlyTransport(
         val opcode = cdb[0].toInt() and 0xFF
         if (status == Csw.STATUS_PHASE_ERROR) {
             resetRecovery()
-            throw ScsiException("コマンド 0x%02X でフェーズエラー（デバイスをリセットしました）".format(opcode))
+            throw ScsiException(t(R.string.err_phase, opcode))
         }
         throw ScsiCheckConditionException(opcode, requestSense())
     }
@@ -49,7 +51,7 @@ class BulkOnlyTransport(
         val cbw = Cbw.encode(tag, dataInLength, cdb, lun)
         if (pipe.write(cbw, 0, cbw.size, timeoutMs) != cbw.size) {
             resetRecovery()
-            throw ScsiException("CBWの送信に失敗しました")
+            throw ScsiException(t(R.string.err_cbw))
         }
 
         // 受信バッファはパケットサイズの倍数にする。最後のパケットをデバイスが規定より長く送ってきても
@@ -85,13 +87,13 @@ class BulkOnlyTransport(
         }
 
         val csw = readCsw(timeoutMs) {
-            "コマンド 0x%02X、データ %d/%dバイト（read結果 %s、%s ms）".format(
+            t(R.string.ctx_command, 
                 cdb[0].toInt() and 0xFF, received, dataInLength, reads, readTimes,
             )
         }
         if (csw.tag != tag) {
             resetRecovery()
-            throw ScsiException("CSWのタグ不一致 (期待 $tag, 受信 ${csw.tag})")
+            throw ScsiException(t(R.string.err_csw_tag, tag, csw.tag))
         }
         return csw.status to if (received == bufferLength) data else data.copyOf(received)
     }
@@ -119,7 +121,7 @@ class BulkOnlyTransport(
         }
         resetRecovery()
         val summary = if (results.size > 6) results.take(3) + "…" + results.takeLast(3) else results
-        throw ScsiException("CSWを受信できませんでした（${context()}、CSW read結果 $summary）")
+        throw ScsiException(t(R.string.err_csw_recv, context(), summary))
     }
 
     /** BOT仕様 5.3.4 の Reset Recovery。 */
@@ -138,7 +140,7 @@ internal object Cbw {
     private const val SIGNATURE = 0x43425355
 
     fun encode(tag: Int, dataInLength: Int, cdb: ByteArray, lun: Int): ByteArray {
-        require(cdb.size in 1..16) { "CDB長が不正です: ${cdb.size}" }
+        require(cdb.size in 1..16) { t(R.string.err_cdb_len, cdb.size) }
         return ByteBuffer.allocate(SIZE).order(ByteOrder.LITTLE_ENDIAN).apply {
             putInt(SIGNATURE)
             putInt(tag)

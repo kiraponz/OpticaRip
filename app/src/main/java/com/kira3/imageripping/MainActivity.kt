@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
                     if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && device != null) {
                         action?.invoke(device)
                     } else {
-                        Tasks.log("USBの権限が拒否されました")
+                        Tasks.log(t(R.string.log_usb_permission_denied))
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> refreshStatus()
@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
                     // 吸い出し中ならサービス側が検知して止める
                     if (diagnosticsJob?.isActive == true) {
                         diagnosticsJob?.cancel()
-                        Tasks.log("ドライブが取り外されました")
+                        Tasks.log(t(R.string.log_drive_detached))
                     }
                     refreshStatus()
                 }
@@ -230,7 +230,7 @@ class MainActivity : ComponentActivity() {
                                 val entry = store.add(dat)
                                 added += getString(R.string.dat_added, entry.name, entry.games)
                             }
-                        } ?: throw java.io.IOException("ファイルを開けませんでした")
+                        } ?: throw java.io.IOException(t(R.string.err_open_file))
                         added
                     } catch (e: Exception) {
                         val name = uri.lastPathSegment?.substringAfterLast('/') ?: ""
@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
         if (Tasks.isRunning) return
         val folder = writableOutputFolder()
         if (folder == null) {
-            Tasks.log("先に保存先フォルダを選んでください")
+            Tasks.log(t(R.string.no_writable_folder))
             pickFolder.launch(null)
             return
         }
@@ -281,7 +281,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startConvert(disc: (SavedDiscFinder) -> SavedDisc) {
         val folder = writableOutputFolder() ?: run {
-            Tasks.log("先に保存先フォルダを選んでください")
+            Tasks.log(t(R.string.no_writable_folder))
             pickFolder.launch(null)
             return
         }
@@ -298,14 +298,14 @@ class MainActivity : ComponentActivity() {
                     source to converter.convert(source)
                 }
                 Tasks.log("")
-                Tasks.log("終了")
+                Tasks.log(t(R.string.log_finished))
                 ui.convertDone = ConvertDone(source, result)
             } catch (e: CancellationException) {
                 Tasks.log("")
-                Tasks.log("中止しました（作りかけのファイルは削除しました）")
+                Tasks.log(t(R.string.log_cancelled_cleaned))
             } catch (e: Exception) {
                 Tasks.log("")
-                Tasks.log("✗ 中断: ${e.message ?: e.javaClass.simpleName}")
+                Tasks.log(t(R.string.log_aborted, e.message ?: e.javaClass.simpleName))
             } finally {
                 Tasks.end()
             }
@@ -316,8 +316,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val sources = done.disc.images + listOfNotNull(done.disc.cue)
             val failed = withContext(Dispatchers.IO) { SavedDiscFinder(contentResolver).delete(sources) }
-            sources.filter { it !in failed }.forEach { Tasks.log("削除しました: ${it.name}") }
-            failed.forEach { Tasks.log("⚠ 削除できませんでした: ${it.name}") }
+            sources.filter { it !in failed }.forEach { Tasks.log(t(R.string.log_deleted, it.name)) }
+            failed.forEach { Tasks.log(t(R.string.log_delete_failed, it.name)) }
         }
     }
 
@@ -331,13 +331,13 @@ class MainActivity : ComponentActivity() {
                     SavedDiscVerifier(finder, index, Tasks::log, Tasks::progress).verify(disc(finder))
                 }
                 Tasks.log("")
-                Tasks.log("終了")
+                Tasks.log(t(R.string.log_finished))
             } catch (e: CancellationException) {
                 Tasks.log("")
-                Tasks.log("中止しました")
+                Tasks.log(t(R.string.result_cancelled_title))
             } catch (e: Exception) {
                 Tasks.log("")
-                Tasks.log("✗ 中断: ${e.message ?: e.javaClass.simpleName}")
+                Tasks.log(t(R.string.log_aborted, e.message ?: e.javaClass.simpleName))
             } finally {
                 Tasks.end()
             }
@@ -349,7 +349,7 @@ class MainActivity : ComponentActivity() {
         if (Tasks.isRunning) return
         val device = currentDevice()
         if (device == null) {
-            Tasks.log("Mass Storage デバイスが見つかりません（接続済みUSBデバイス: ${usbManager.deviceList.size}台）")
+            Tasks.log(t(R.string.log_no_mass_storage, usbManager.deviceList.size))
             usbManager.deviceList.values.forEach { Tasks.log("  ${it.describe()}") }
             return
         }
@@ -379,7 +379,7 @@ class MainActivity : ComponentActivity() {
         }
         val folder = outputFolder
         if (folder == null || contentResolver.persistedUriPermissions.none { it.uri == folder }) {
-            Tasks.log("先に保存先フォルダを選んでください")
+            Tasks.log(t(R.string.no_writable_folder))
             pickFolder.launch(null)
             return
         }
@@ -404,13 +404,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Tasks.log("")
-                Tasks.log("終了")
+                Tasks.log(t(R.string.log_finished))
             } catch (e: CancellationException) {
                 Tasks.log("")
-                Tasks.log("中止しました")
+                Tasks.log(t(R.string.result_cancelled_title))
             } catch (e: Exception) {
                 Tasks.log("")
-                Tasks.log("✗ 中断: ${e.message ?: e.javaClass.simpleName}")
+                Tasks.log(t(R.string.log_aborted, e.message ?: e.javaClass.simpleName))
             } finally {
                 Tasks.end()
             }
@@ -427,14 +427,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun logUsbDescriptor(device: UsbDevice) {
-        Tasks.log("■ USBデバイス")
+        Tasks.log(t(R.string.log_usb_device))
         Tasks.log(device.describe())
         device.findBulkOnlyInterface()?.let { usbInterface ->
-            Tasks.log("インターフェース: class=%02X subclass=%02X protocol=%02X".format(
+            Tasks.log(t(R.string.log_usb_interface, 
                 usbInterface.interfaceClass, usbInterface.interfaceSubclass, usbInterface.interfaceProtocol,
             ))
             (0 until usbInterface.endpointCount).forEach {
-                Tasks.log("  エンドポイント ${usbInterface.getEndpoint(it).describe()}")
+                Tasks.log(t(R.string.log_usb_endpoint, usbInterface.getEndpoint(it).describe()))
             }
         }
     }

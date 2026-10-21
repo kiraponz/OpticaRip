@@ -6,6 +6,8 @@ import android.provider.DocumentsContract
 import java.io.BufferedOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /**
  * 吸い出したファイルの書き出し先。ファイル名は "フォルダ/ファイル" の形で1階層までのフォルダを含められ、
@@ -95,16 +97,16 @@ class SafOutputTarget(
         val name = if (replacing) "$fileOnly.$TEMP_SUFFIX" else fileOnly
         val type = if (replacing) "application/octet-stream" else mimeType
         val uri = DocumentsContract.createDocument(resolver, documentUri(dirId(dir, create = true)), type, name)
-            ?: throw IOException("$name を作成できませんでした")
+            ?: throw IOException(t(R.string.err_create, name))
         created += Created(uri, dir, name, dir, fileOnly, replacing)
-        val stream = resolver.openOutputStream(uri) ?: throw IOException("$name を開けませんでした")
+        val stream = resolver.openOutputStream(uri) ?: throw IOException(t(R.string.err_open_output, name))
         return BufferedOutputStream(stream, 1 shl 20)
     }
 
     override fun rename(fileName: String, newName: String, replace: Boolean) {
         val (dir, name) = split(fileName)
         val file = created.firstOrNull { it.finalDir == dir && it.finalName == name }
-            ?: throw IOException("$fileName はこの吸い出しで作ったファイルではありません")
+            ?: throw IOException(t(R.string.err_not_ours, fileName))
         val (newDir, newFile) = split(newName)
         file.finalDir = newDir
         file.finalName = newFile
@@ -118,7 +120,7 @@ class SafOutputTarget(
                 val from = dirId(file.dir, create = false)
                 val to = dirId(file.finalDir, create = true)
                 file.uri = DocumentsContract.moveDocument(resolver, file.uri, documentUri(from), documentUri(to))
-                    ?: throw IOException("${file.finalName} を ${file.finalDir ?: "保存先"} に移動できませんでした")
+                    ?: throw IOException(t(R.string.err_move, file.finalName, file.finalDir ?: t(R.string.destination)))
                 file.dir = file.finalDir
             }
             if (file.writtenAs != file.finalName) {
@@ -127,7 +129,7 @@ class SafOutputTarget(
                         ?.let { DocumentsContract.deleteDocument(resolver, documentUri(it)) }
                 }
                 DocumentsContract.renameDocument(resolver, file.uri, file.finalName)
-                    ?: throw IOException("${file.finalName} への名前の変更に失敗しました")
+                    ?: throw IOException(t(R.string.err_rename_to, file.finalName))
             }
         }
         // 中身を移して空になった、このセッションで作ったフォルダを消す
@@ -147,11 +149,11 @@ class SafOutputTarget(
             if (target == null || target == dir || findChild(rootId, target, directory = true) != null) return@forEach
             val dirUri = documentUri(dirId(dir, create = false))
             val renamed = DocumentsContract.renameDocument(resolver, dirUri, target)
-                ?: throw IOException("フォルダ $target への名前の変更に失敗しました")
+                ?: throw IOException(t(R.string.err_rename_folder, target))
             // フォルダの名前を変えると中のファイルのIDも変わるので、名前で引き直す
             val renamedId = DocumentsContract.getDocumentId(renamed)
             files.forEach { file ->
-                val id = findChild(renamedId, file.writtenAs) ?: throw IOException("${file.writtenAs} が見つかりません")
+                val id = findChild(renamedId, file.writtenAs) ?: throw IOException(t(R.string.err_not_found, file.writtenAs))
                 file.uri = documentUri(id)
                 file.dir = target
             }
@@ -178,9 +180,9 @@ class SafOutputTarget(
     private fun dirId(dir: String?, create: Boolean): String {
         if (dir == null) return rootId
         findChild(rootId, dir, directory = true)?.let { return it }
-        if (!create) throw IOException("フォルダ $dir が見つかりません")
+        if (!create) throw IOException(t(R.string.err_folder_missing, dir))
         val uri = DocumentsContract.createDocument(resolver, documentUri(rootId), DocumentsContract.Document.MIME_TYPE_DIR, dir)
-            ?: throw IOException("フォルダ $dir を作成できませんでした")
+            ?: throw IOException(t(R.string.err_folder_create, dir))
         createdDirs += dir
         return DocumentsContract.getDocumentId(uri)
     }

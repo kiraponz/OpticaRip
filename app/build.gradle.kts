@@ -11,6 +11,10 @@ android {
         version = release(37)
     }
 
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.kira3.imageripping"
         minSdk = 29

@@ -10,6 +10,8 @@ import com.kira3.imageripping.scsi.ScsiTransport
 import com.kira3.imageripping.scsi.SenseData
 import com.kira3.imageripping.scsi.Toc
 import kotlinx.coroutines.delay
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** MMCコマンドを意味のある単位で呼べるようにした光学ドライブ。 */
 class OpticalDrive(val transport: ScsiTransport) {
@@ -48,7 +50,7 @@ class OpticalDrive(val transport: ScsiTransport) {
     fun readUserData(lba: Int): ByteArray {
         val sector = readRaw(lba)
         val offset = RawSector.userDataOffset(sector)
-            ?: throw IllegalStateException("LBA $lba はデータセクタではありません")
+            ?: throw IllegalStateException(t(R.string.err_not_data_sector, lba))
         return sector.copyOfRange(offset, offset + 2048)
     }
 

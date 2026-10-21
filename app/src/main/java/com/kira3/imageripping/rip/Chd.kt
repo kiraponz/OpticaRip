@@ -10,6 +10,8 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.zip.Deflater
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** CHD の hunk を圧縮する方式。 */
 interface HunkCodec : Closeable {
@@ -144,7 +146,7 @@ class ChdWriter(
     private var maxLength = 0
 
     init {
-        require(hunkBytes > 0 && hunkBytes % unitBytes == 0) { "hunk のサイズは単位のサイズの倍数にしてください" }
+        require(hunkBytes > 0 && hunkBytes % unitBytes == 0) { t(R.string.err_hunk_size) }
     }
 
     fun write(buffer: ByteArray, offset: Int = 0, length: Int = buffer.size) {
@@ -187,7 +189,7 @@ class ChdWriter(
             flushHunk()
         }
         data.close()
-        require(hunkCount > 0) { "データがありません" }
+        require(hunkCount > 0) { t(R.string.err_no_data) }
 
         val metaSize = metadata.sumOf { (METADATA_HEADER + it.data.size).toLong() }
         val firstOffset = HEADER_SIZE + metaSize

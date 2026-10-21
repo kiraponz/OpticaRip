@@ -1,6 +1,8 @@
 package com.kira3.imageripping.rip
 
 import com.kira3.imageripping.scsi.Toc
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /**
  * BINファイル1つ分のトラック。Redumpの形式に合わせ、2トラック目以降のファイルは
@@ -33,7 +35,7 @@ data class DiscLayout(val tracks: List<TrackLayout>) {
          */
         fun build(toc: Toc, pregaps: Map<Int, Int>, modes: Map<Int, Int>): DiscLayout {
             val tracks = toc.tracks
-            val leadOut = requireNotNull(toc.leadOut) { "TOCにリードアウトがありません" }.lba
+            val leadOut = requireNotNull(toc.leadOut) { t(R.string.err_no_leadout) }.lba
             val starts = tracks.mapIndexed { i, track ->
                 if (i == 0) track.lba else track.lba - (pregaps[track.track] ?: 0)
             }

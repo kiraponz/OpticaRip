@@ -4,6 +4,8 @@ import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /** CUEの1トラック分。位置はファイルの先頭からのフレーム数（1フレーム = 1セクタ）。 */
 data class CueTrack(
@@ -31,8 +33,8 @@ object CueParser {
         fun close() {
             if (!inTrack) return
             tracks += CueTrack(
-                number, type, file ?: throw RipException("CUEのトラック $number にFILEがありません"),
-                index00, index01 ?: throw RipException("CUEのトラック $number にINDEX 01がありません"), pregap,
+                number, type, file ?: throw RipException(t(R.string.err_cue_no_file, number)),
+                index00, index01 ?: throw RipException(t(R.string.err_cue_no_index, number)), pregap,
             )
         }
 
@@ -46,7 +48,7 @@ object CueParser {
                 "TRACK" -> {
                     close()
                     inTrack = true
-                    number = words.getOrNull(1)?.toIntOrNull() ?: throw RipException("CUEのTRACK行を読めません: $line")
+                    number = words.getOrNull(1)?.toIntOrNull() ?: throw RipException(t(R.string.err_cue_track_line, line))
                     type = words.getOrNull(2)?.uppercase() ?: ""
                     index00 = null; index01 = null; pregap = 0
                 }
@@ -61,13 +63,13 @@ object CueParser {
             }
         }
         close()
-        if (tracks.isEmpty()) throw RipException("CUEにトラックがありません")
+        if (tracks.isEmpty()) throw RipException(t(R.string.err_cue_no_tracks))
         return tracks
     }
 
     private fun msf(text: String?, line: String): Int {
         val parts = text?.split(':')?.map { it.toIntOrNull() }
-        if (parts == null || parts.size != 3 || parts.any { it == null }) throw RipException("CUEの時間を読めません: $line")
+        if (parts == null || parts.size != 3 || parts.any { it == null }) throw RipException(t(R.string.err_cue_time, line))
         return (parts[0]!! * 60 + parts[1]!!) * 75 + parts[2]!!
     }
 
@@ -119,13 +121,13 @@ object ChdEncoder {
      */
     fun plan(tracks: List<CueTrack>, fileFrames: (String) -> Int): List<CdTrackPlan> = tracks.mapIndexed { i, track ->
         if (track.type != "AUDIO" && track.type != "MODE1/2352" && track.type != "MODE2/2352") {
-            throw RipException("未対応のトラック形式です: トラック ${track.number} ${track.type}（2352バイト/セクタのBINのみ対応）")
+            throw RipException(t(R.string.err_unsupported_track, track.number, track.type))
         }
         val size = fileFrames(track.file)
         val start = track.index00 ?: track.index01
         val next = tracks.getOrNull(i + 1)?.takeIf { it.file == track.file }
         val end = next?.let { it.index00 ?: it.index01 } ?: size
-        if (end <= start || end > size) throw RipException("トラック ${track.number} の範囲がファイルの大きさと合いません（${track.file}）")
+        if (end <= start || end > size) throw RipException(t(R.string.err_track_range, track.number, track.file))
         val stored = track.index00 != null
         CdTrackPlan(
             number = track.number,
@@ -190,7 +192,7 @@ object ChdEncoder {
         onBytes: (Int) -> Unit = {},
         check: () -> Unit = {},
     ) {
-        if (size <= 0 || size % DVD_SECTOR != 0L) throw RipException("ISOの大きさが2048バイトの倍数ではありません")
+        if (size <= 0 || size % DVD_SECTOR != 0L) throw RipException(t(R.string.err_iso_size))
         ChdWriter(temp, DVD_HUNK, DVD_SECTOR, ZlibCodec()).use { writer ->
             val buffer = ByteArray(1 shl 20)
             var left = size
@@ -220,7 +222,7 @@ object ChdEncoder {
         var done = 0
         while (done < length) {
             val n = input.read(buffer, done, length - done)
-            if (n < 0) throw EOFException("$name が途中で終わっています")
+            if (n < 0) throw EOFException(t(R.string.err_eof, name))
             done += n
         }
     }
@@ -234,7 +236,7 @@ object ChdEncoder {
                 left -= skipped
             } else {
                 val n = input.read(scratch, 0, minOf(left, scratch.size.toLong()).toInt())
-                if (n < 0) throw EOFException("$name が途中で終わっています")
+                if (n < 0) throw EOFException(t(R.string.err_eof, name))
                 left -= n
             }
         }

@@ -8,6 +8,8 @@ import com.kira3.imageripping.scsi.ScsiTransport
 import com.kira3.imageripping.scsi.Toc
 import com.kira3.imageripping.scsi.lbaToMsf
 import com.kira3.imageripping.usb.BulkOnlyTransport
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 /**
  * PoC用の診断。ドライブとディスクについて分かることを順に調べてログに出す。
@@ -20,53 +22,53 @@ class Diagnostics(
     private val drive = OpticalDrive(transport)
 
     suspend fun run() {
-        section("ドライブ情報 (INQUIRY)")
+        section(t(R.string.diag_sec_inquiry))
         val inquiry = step { drive.inquiry() } ?: return
-        log("ベンダー: ${inquiry.vendor}")
-        log("製品名  : ${inquiry.product}")
-        log("リビジョン: ${inquiry.revision}")
+        log(t(R.string.diag_vendor, inquiry.vendor))
+        log(t(R.string.diag_product, inquiry.product))
+        log(t(R.string.diag_revision, inquiry.revision))
         if (!inquiry.isOpticalDrive) {
-            log("⚠ 光学ドライブではありません (デバイス種別 0x%02X)".format(inquiry.peripheralType))
+            log(t(R.string.diag_not_optical, inquiry.peripheralType))
             return
         }
 
-        section("ディスク状態 (TEST UNIT READY)")
+        section(t(R.string.diag_sec_tur))
         val state = drive.waitUntilReady { log("  … $it") }
         when (state) {
-            OpticalDrive.ReadyState.READY -> log("準備完了")
+            OpticalDrive.ReadyState.READY -> log(t(R.string.diag_ready))
             OpticalDrive.ReadyState.NO_MEDIUM -> {
-                log("ディスクが入っていません。挿入して再実行してください")
+                log(t(R.string.diag_no_disc))
                 return
             }
             OpticalDrive.ReadyState.TIMEOUT -> {
-                log("⚠ 準備完了になりませんでした。電源不足の可能性があります")
+                log(t(R.string.diag_not_ready))
                 return
             }
         }
 
-        section("ディスク種別 (GET CONFIGURATION)")
+        section(t(R.string.diag_sec_config))
         val profile = step { drive.currentProfile() }
-        profile?.let { log("プロファイル: ${Profiles.name(it)}") }
+        profile?.let { log(t(R.string.diag_profile, Profiles.name(it))) }
 
-        section("容量 (READ CAPACITY)")
+        section(t(R.string.diag_sec_capacity))
         step { drive.readCapacity() }?.let {
-            log("セクタ数: ${it.sectors} × ${it.blockLength}バイト = ${"%.1f".format(it.bytes / 1_048_576.0)} MiB")
+            log(t(R.string.diag_sectors, it.sectors, it.blockLength, "%.1f".format(it.bytes / 1_048_576.0)))
         }
 
-        section("トラック一覧 (READ TOC)")
+        section(t(R.string.diag_sec_toc))
         val toc = step { drive.readToc() }
         toc?.let { logToc(it) }
 
         val firstData = toc?.tracks?.firstOrNull { it.isData }
         val dataStart = firstData?.lba ?: 0
 
-        section("ファイルシステム (READ(10) LBA ${dataStart + 16})")
+        section(t(R.string.diag_sec_fs, dataStart + 16))
         step { drive.read2048(dataStart + 16) }?.let { sector ->
             val pvd = IsoVolumeDescriptor.parsePrimary(sector)
             if (pvd != null) {
-                log("ISO9660 を検出: ボリューム名=\"${pvd.volumeId}\" システム=\"${pvd.systemId}\"")
+                log(t(R.string.diag_iso_found, pvd.volumeId, pvd.systemId))
             } else {
-                log("ISO9660 の記述子が見つかりません（先頭: ${sector.hex(0, 16)}）")
+                log(t(R.string.diag_iso_missing, sector.hex(0, 16)))
             }
         }
 
@@ -77,30 +79,30 @@ class Diagnostics(
             rawReadChecks(dataStart, toc)
         } else {
             log("")
-            log("DVD系のため Raw sector read の確認は省略します")
+            log(t(R.string.diag_skip_raw))
         }
 
-        section("読み取り速度")
+        section(t(R.string.diag_sec_speed))
         step { measureSpeed(dataStart + 16, isCd) }
     }
 
     private fun rawReadChecks(dataStart: Int, toc: Toc?) {
-        section("Raw sector read (READ CD 2352バイト)")
+        section(t(R.string.diag_sec_raw))
         step { drive.readRaw(dataStart + 16) }?.let { sector ->
-            log("Sync: ${if (RawSector.hasSync(sector)) "あり" else "なし"} / モード: ${RawSector.mode(sector) ?: "-"}")
+            log(t(R.string.diag_sync_mode, if (RawSector.hasSync(sector)) t(R.string.yes_present) else t(R.string.no_absent), RawSector.mode(sector) ?: "-"))
             val headerLba = RawSector.headerLba(sector)
-            log("Header address: ${headerLba ?: "-"} (要求 ${dataStart + 16})" +
-                if (headerLba == dataStart + 16) " ✓" else " ⚠ 不一致")
+            log(t(R.string.diag_header_addr, headerLba ?: "-", dataStart + 16) +
+                if (headerLba == dataStart + 16) " ✓" else t(R.string.diag_mismatch))
             RawSector.userDataOffset(sector)
                 ?.let { IsoVolumeDescriptor.parsePrimary(sector, it) }
-                ?.let { log("ユーザーデータ内に ISO9660 記述子を確認 ✓") }
+                ?.let { log(t(R.string.diag_iso_in_user)) }
         }
 
         toc?.tracks?.firstOrNull { !it.isData }?.let { audio ->
-            section("音声トラック読み取り (トラック ${audio.track})")
+            section(t(R.string.diag_sec_audio, audio.track))
             step { drive.readRaw(audio.lba + 75) }?.let {
                 val silent = it.all { b -> b.toInt() == 0 }
-                log("2352バイト取得 ✓${if (silent) "（無音）" else ""}")
+                log(t(R.string.diag_got_2352, if (silent) t(R.string.diag_silent) else ""))
             }
         }
 
@@ -110,7 +112,7 @@ class Diagnostics(
         section("Offset detection (reading data sectors as audio)")
         when (val result = OffsetDetector.detect(transport, dataStart + 16)) {
             is OffsetDetector.Result.Detected ->
-                log("Combined offset: %+dサンプル（%+dバイト）✓".format(result.samples, result.shiftBytes))
+                log(t(R.string.diag_offset, result.samples, result.shiftBytes))
             is OffsetDetector.Result.Failed -> log("✗ ${result.reason}")
         }
 
@@ -120,9 +122,9 @@ class Diagnostics(
             val length = RawSector.SIZE + if (sub == 0x02) 16 else 96
             try {
                 val data = transport.execute(Cdb.readCd(dataStart + 16, 1, subChannel = sub), length, 30_000)
-                log("$label: ${if (data.size == length) "対応 ✓" else "応答 ${data.size}バイト ⚠"}")
+                log(if (data.size == length) t(R.string.diag_supported, label) else t(R.string.diag_response_bytes, label, data.size))
             } catch (e: Exception) {
-                log("$label: 非対応 (${e.message})")
+                log(t(R.string.diag_unsupported, label, e.message))
             }
         }
     }
@@ -146,11 +148,11 @@ class Diagnostics(
                     )
                     val ms = (System.nanoTime() - t0) / 1_000_000
                     val overrun = if ((bot?.overrunCount ?: 0) > overrunsBefore) {
-                        " ⚠ overrun ${bot?.lastOverrunBytes}バイト"
+                        t(R.string.diag_overrun, bot?.lastOverrunBytes)
                     } else {
                         ""
                     }
-                    log("$label×$count (${count * sectorSize}B): ${if (data.size == count * sectorSize) "✓" else "応答 ${data.size}B ⚠"} ${ms}ms$overrun")
+                    log(t(R.string.diag_batch, label, count, count * sectorSize, if (data.size == count * sectorSize) "✓" else t(R.string.diag_response_b, data.size), ms, overrun))
                     lastGood = count
                 } catch (e: Exception) {
                     log("$label×$count (${count * sectorSize}B): ✗ ${(System.nanoTime() - t0) / 1_000_000}ms ${e.message}")
@@ -158,7 +160,7 @@ class Diagnostics(
                     break
                 }
             }
-            log("→ $label は ${lastGood}セクタまで成功")
+            log(t(R.string.diag_upto, label, lastGood))
         }
     }
 
@@ -187,19 +189,19 @@ class Diagnostics(
         repeat(reads) { read(start + blocksPerRead * (it + 1)) }
         val seconds = (System.nanoTime() - begin) / 1e9
         val mib = blocksPerRead * reads * sectorSize / 1_048_576.0
-        log("%.1f MiB を %.2f 秒 → %.2f MiB/s".format(mib, seconds, mib / seconds))
+        log(t(R.string.diag_speed, mib, seconds, mib / seconds))
     }
 
     private fun logToc(toc: Toc) {
-        log("トラック ${toc.firstTrack}〜${toc.lastTrack}")
+        log(t(R.string.diag_tracks, toc.firstTrack, toc.lastTrack))
         toc.tracks.forEach { track ->
             val length = toc.lengthOf(track)
-            log("  #%02d %s 開始 %s (LBA %d) 長さ %s".format(
+            log(t(R.string.diag_track_row, 
                 track.track,
-                if (track.isData) "データ" else "音声 ",
+                if (track.isData) t(R.string.track_data) else t(R.string.track_audio),
                 lbaToMsf(track.lba),
                 track.lba,
-                length?.let { "${it}セクタ" } ?: "?",
+                length?.let { t(R.string.track_sectors, it) } ?: "?",
             ))
         }
         toc.leadOut?.let { log("  Lead-out ${lbaToMsf(it.lba)} (LBA ${it.lba})") }

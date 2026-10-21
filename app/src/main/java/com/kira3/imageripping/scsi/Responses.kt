@@ -1,5 +1,8 @@
 package com.kira3.imageripping.scsi
 
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
+
 internal fun ByteArray.u8(offset: Int) = this[offset].toInt() and 0xFF
 internal fun ByteArray.u16be(offset: Int) = (u8(offset) shl 8) or u8(offset + 1)
 internal fun ByteArray.u32be(offset: Int) =
@@ -15,7 +18,7 @@ data class InquiryData(
 
     companion object {
         fun parse(data: ByteArray): InquiryData {
-            require(data.size >= 36) { "INQUIRY応答が短すぎます (${data.size}バイト)" }
+            require(data.size >= 36) { t(R.string.err_inquiry_short, data.size) }
             fun ascii(from: Int, to: Int) =
                 String(data, from, to - from, Charsets.US_ASCII).trim()
             return InquiryData(
@@ -34,7 +37,7 @@ data class Capacity(val lastLba: Int, val blockLength: Int) {
 
     companion object {
         fun parse(data: ByteArray): Capacity {
-            require(data.size >= 8) { "READ CAPACITY応答が短すぎます" }
+            require(data.size >= 8) { t(R.string.err_capacity_short) }
             return Capacity(data.u32be(0), data.u32be(4))
         }
     }
@@ -62,7 +65,7 @@ data class Toc(val firstTrack: Int, val lastTrack: Int, val entries: List<TocEnt
 
     companion object {
         fun parse(data: ByteArray): Toc {
-            require(data.size >= 4) { "TOC応答が短すぎます" }
+            require(data.size >= 4) { t(R.string.err_toc_short) }
             val dataLength = data.u16be(0) + 2
             val end = minOf(dataLength, data.size)
             val entries = (4 until end - 7 step 8).map { offset ->
@@ -79,7 +82,7 @@ data class Toc(val firstTrack: Int, val lastTrack: Int, val entries: List<TocEnt
 
 object Profiles {
     fun name(profile: Int) = when (profile) {
-        0x0000 -> "なし（ディスク未挿入）"
+        0x0000 -> t(R.string.profile_none)
         0x0008 -> "CD-ROM"
         0x0009 -> "CD-R"
         0x000A -> "CD-RW"
@@ -92,14 +95,14 @@ object Profiles {
         0x001B -> "DVD+R"
         0x002B -> "DVD+R DL"
         0x0040 -> "BD-ROM"
-        else -> "不明 (0x%04X)".format(profile)
+        else -> t(R.string.profile_unknown, profile)
     }
 
     fun isCd(profile: Int) = profile in 0x0008..0x000A
 
     /** GET CONFIGURATION 応答ヘッダの現在のプロファイル。 */
     fun currentProfile(data: ByteArray): Int {
-        require(data.size >= 8) { "GET CONFIGURATION応答が短すぎます" }
+        require(data.size >= 8) { t(R.string.err_config_short) }
         return data.u16be(6)
     }
 }

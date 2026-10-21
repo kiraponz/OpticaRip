@@ -7,6 +7,8 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import java.io.Closeable
+import com.kira3.imageripping.R
+import com.kira3.imageripping.t
 
 private const val PROTOCOL_BULK_ONLY = 0x50
 
@@ -41,19 +43,19 @@ class UsbDriveConnection private constructor(
     companion object {
         fun open(manager: UsbManager, device: UsbDevice): UsbDriveConnection {
             val usbInterface = device.findBulkOnlyInterface()
-                ?: error("Bulk-Only の Mass Storage インターフェースがありません")
+                ?: error(t(R.string.err_no_bot))
             val endpoints = (0 until usbInterface.endpointCount).map { usbInterface.getEndpoint(it) }
                 .filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
             val endpointIn = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_IN }
-                ?: error("バルクINエンドポイントがありません")
+                ?: error(t(R.string.err_no_bulk_in))
             val endpointOut = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_OUT }
-                ?: error("バルクOUTエンドポイントがありません")
+                ?: error(t(R.string.err_no_bulk_out))
 
-            val connection = manager.openDevice(device) ?: error("デバイスを開けませんでした（権限を確認してください）")
+            val connection = manager.openDevice(device) ?: error(t(R.string.err_open_device))
             // force=true でカーネルの usb-storage ドライバを切り離す
             if (!connection.claimInterface(usbInterface, true)) {
                 connection.close()
-                error("インターフェースを専有できませんでした")
+                error(t(R.string.err_claim))
             }
             val pipe = UsbBulkPipe(connection, usbInterface, endpointIn, endpointOut)
             return UsbDriveConnection(device, connection, usbInterface, BulkOnlyTransport(pipe))

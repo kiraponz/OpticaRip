@@ -1,18 +1,23 @@
 package com.kira3.imageripping.rip
 
+import androidx.annotation.StringRes
+import com.kira3.imageripping.R
 import com.kira3.imageripping.scsi.IsoVolumeDescriptor
+import com.kira3.imageripping.t
 
 /** ディスクの機種。判定の目印は各機種のブートセクタやファイルシステム。 */
-enum class DiscSystem(val label: String) {
-    PS1("PlayStation"),
-    PS2("PlayStation 2"),
-    SATURN("セガサターン"),
-    MEGA_CD("メガCD"),
-    PC_ENGINE("PCエンジン CD-ROM²"),
-    PC_FX("PC-FX"),
-    THREE_DO("3DO"),
-    NEO_GEO_CD("ネオジオCD"),
-    CD_I("CD-i"),
+enum class DiscSystem(@StringRes private val labelRes: Int) {
+    PS1(R.string.system_ps1),
+    PS2(R.string.system_ps2),
+    SATURN(R.string.system_saturn),
+    MEGA_CD(R.string.system_mega_cd),
+    PC_ENGINE(R.string.system_pc_engine),
+    PC_FX(R.string.system_pc_fx),
+    THREE_DO(R.string.system_3do),
+    NEO_GEO_CD(R.string.system_neo_geo_cd),
+    CD_I(R.string.system_cd_i);
+
+    val label: String get() = t(labelRes)
 }
 
 /** 機種（分からなければ null）と、ファイル名に使う型番やボリューム名。 */
