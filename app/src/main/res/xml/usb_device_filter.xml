@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB Mass Storage / Bulk-Only Transport (SCSI transparent と MMC-2 の両方) -->
+    <usb-device class="8" subclass="6" protocol="80" />
+    <usb-device class="8" subclass="2" protocol="80" />
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ディスク (外周・中央の穴・反射ハイライト・ハブ) -->
+    <path
+        android:fillColor="#ECEFF1"
+        android:fillType="evenOdd"
+        android:pathData="M77.28,59.838A24,24 0,1 0,59.838 77.28A12.5,12.5 0,0 1,77.28 59.838Z M45,54a9,9 0,1 0,18 0a9,9 0,1 0,-18 0Z M36.616,47.673A18.5,18.5 0,0 1,47.673 36.616L48.87,39.905A15,15 0,0 0,39.905 48.87Z M47.5,54a6.5,6.5 0,1 0,13 0a6.5,6.5 0,1 0,-13 0Z M51,54a3,3 0,1 0,6 0a3,3 0,1 0,-6 0Z" />
+    <!-- 吸い出しを表す矢印バッジ -->
+    <path
+        android:fillColor="#FFC107"
+        android:fillType="evenOdd"
+        android:pathData="M60,70a10,10 0,1 0,20 0a10,10 0,1 0,-20 0Z M68.6,63.5H71.4V69.5H75L70,75L65,69.5H68.6Z" />
+</vector>

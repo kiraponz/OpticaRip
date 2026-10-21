@@ -1,0 +1,7 @@
+<resources>
+    <!-- 画面はCompose。ここはウィンドウ背景とシステムバーだけ決める（タイトルバーはCompose側）。 -->
+    <style name="Theme.OpticaRip" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
