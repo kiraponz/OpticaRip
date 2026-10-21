@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# 署名情報
+*.jks
+*.keystore
+keystore.properties
