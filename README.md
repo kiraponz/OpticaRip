@@ -1,11 +1,79 @@
 # OpticaRip
 
+English | [日本語](#日本語)
+
+## English
+
+OpticaRip is an Android app that rips CDs and DVDs from a USB optical drive connected to your device via OTG.
+Its main purpose is preserving game discs, and it produces images in the same format as [Redump](http://redump.org/).
+
+No PC and no drivers are needed. The app drives the optical drive by sending SCSI / MMC commands directly over USB Mass Storage (Bulk-Only Transport).
+
+### Features
+
+- **CD ripping**: one BIN per track plus a CUE (Redump format)
+  - Finds the combined offset (the drive's read offset plus the disc's write offset) from the data sectors and corrects audio tracks with it
+  - Detects protections that deliberately corrupt subchannel Q (such as PS1 LibCrypt) and writes them to an SBI file
+- **DVD ripping**: ISO
+- **Redump verification**: load a DAT from redump.org and the app checks the CRC32 / MD5 / SHA-1 of the ripped files against it. When a disc matches, it can also save the files under the Redump title
+- **System and serial detection**: recognizes PlayStation, PlayStation 2, Sega Saturn, Sega CD / Mega CD, PC Engine CD-ROM², PC-FX, 3DO, Neo Geo CD and CD-i, and uses the serial number and similar information in the file names
+- **CHD conversion**: converts ripped BIN / CUE or ISO files to CHD (v5, zlib compression)
+- **Drive diagnostics**: checks which commands and read methods the connected drive supports
+
+### Requirements
+
+- An Android 10 (API 29) or later device that supports USB OTG
+- A USB CD / DVD drive (USB Mass Storage class)
+- If the drive draws a lot of power, a self-powered USB hub or an OTG adapter that can supply power
+
+### Usage
+
+1. Connect the drive via OTG and allow USB access
+2. Choose a destination folder
+3. To verify against Redump, download the Datfile (ZIP) for each system from the Downloads page of redump.org and load it with "Add DAT" (ZIP files can be loaded as they are)
+4. Insert a disc and tap "Start ripping"
+
+A signed APK is available on the [Releases](https://github.com/kiraponz/OpticaRip/releases) page. The app supports English and Japanese.
+
+### Build
+
+Open the project in Android Studio, or build with the following command.
+
+```bash
+./gradlew assembleDebug
+```
+
+Unit tests:
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+### Notice
+
+This app is intended for backing up and preserving discs that you own.
+It has no feature to remove copy protection or encryption (such as DVD-Video CSS).
+Follow the laws of your country or region when handling the images you create.
+
+PlayStation, Sega Saturn and other names are trademarks of their respective owners. This app is not affiliated with those owners.
+
+### License
+
+Copyright (C) 2026 kiraponz
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+See [LICENSE](LICENSE) for details.
+
+---
+
+## 日本語
+
 USB の光学ドライブを Android 端末に OTG でつなぎ、CD / DVD を吸い出すアプリです。
 ゲームディスクの保存を主な目的とし、[Redump](http://redump.org/) と同じ形式でイメージを作ります。
 
 PC もドライバも要りません。アプリが USB Mass Storage（Bulk-Only Transport）の上で SCSI / MMC コマンドを直接送ってドライブを動かします。
 
-## 機能
+### 機能
 
 - **CD の吸い出し**: トラックごとの BIN と CUE（Redump 形式）
   - データセクタから結合オフセット（ドライブの読み取りオフセット + ディスクの書き込みオフセット）を求めて、音声トラックを補正します
@@ -16,20 +84,22 @@ PC もドライバも要りません。アプリが USB Mass Storage（Bulk-Only
 - **CHD への変換**: 吸い出した BIN / CUE や ISO を CHD（v5、zlib 圧縮）に変換します
 - **ドライブの診断**: 接続したドライブが対応しているコマンドや読み取り方法を調べます
 
-## 必要なもの
+### 必要なもの
 
 - Android 10（API 29）以降で、USB OTG に対応した端末
 - USB 接続の CD / DVD ドライブ（USB Mass Storage クラスのもの）
 - ドライブの消費電力が大きい場合は、セルフパワーの USB ハブか、給電できる OTG アダプタ
 
-## 使い方
+### 使い方
 
 1. ドライブを OTG で接続し、USB の使用を許可します
 2. 保存先のフォルダを選びます
 3. Redump と照合したい場合は、redump.org の Downloads ページで機種ごとの Datfile（ZIP）をダウンロードし、「DAT追加」で読み込みます（ZIP のままで構いません）
 4. ディスクを入れて「吸い出し開始」を押します
 
-## ビルド
+署名済みの APK は [Releases](https://github.com/kiraponz/OpticaRip/releases) ページからダウンロードできます。アプリは日本語と英語に対応しています。
+
+### ビルド
 
 Android Studio でプロジェクトを開くか、次のコマンドでビルドします。
 
@@ -43,7 +113,7 @@ Android Studio でプロジェクトを開くか、次のコマンドでビル�
 ./gradlew testDebugUnitTest
 ```
 
-## 注意
+### 注意
 
 このアプリは、自分が持っているディスクのバックアップや保存のためのものです。
 コピーガードや暗号化（DVD-Video の CSS など）を解除する機能はありません。
@@ -51,7 +121,7 @@ Android Studio でプロジェクトを開くか、次のコマンドでビル�
 
 PlayStation、セガサターンなどの名前は、それぞれの権利者の商標です。このアプリは、それらの権利者とは関係ありません。
 
-## ライセンス
+### ライセンス
 
 Copyright (C) 2026 kiraponz
 
