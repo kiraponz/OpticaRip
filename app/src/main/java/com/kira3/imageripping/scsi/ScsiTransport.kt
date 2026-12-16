@@ -11,6 +11,14 @@ interface ScsiTransport {
      */
     fun execute(cdb: ByteArray, dataInLength: Int = 0, timeoutMs: Int = DEFAULT_TIMEOUT_MS): ByteArray
 
+    /**
+     * [cdb] と [dataOut]（ホスト→デバイス）を送信する。
+     * コマンドがCHECK CONDITIONで終わった場合は [ScsiCheckConditionException] を投げる。
+     */
+    fun executeOut(cdb: ByteArray, dataOut: ByteArray, timeoutMs: Int = DEFAULT_TIMEOUT_MS) {
+        throw UnsupportedOperationException("Data-Out not supported")
+    }
+
     companion object {
         const val DEFAULT_TIMEOUT_MS = 20_000
     }

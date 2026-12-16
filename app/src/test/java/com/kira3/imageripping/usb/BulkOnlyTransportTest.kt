@@ -132,4 +132,51 @@ class BulkOnlyTransportTest {
             assertEquals(Cdb.REQUEST_SENSE, device.commands.last()[0].toInt())
         }
     }
+
+    @Test
+    fun cbwLayoutDataOut() {
+        val cbw = Cbw.encode(tag = 9, dataInLength = 32, cdb = Cdb.writeBufferSdram(0x0A46C0, 32), lun = 0, dataIn = false)
+        assertEquals(31, cbw.size)
+        assertEquals(32, cbw[8].toInt())
+        assertEquals(0x00.toByte(), cbw[12]) // Host -> Device
+        assertEquals(10, cbw[14].toInt())
+        assertEquals(0x3B, cbw[15].toInt())
+    }
+
+    @Test
+    fun executeOutWritesAcrossMultipleChunks() {
+        val received = mutableListOf<Byte>()
+        val writes = mutableListOf<Int>()
+        var nextCsw: ByteArray? = null
+        val pipe = object : BulkPipe {
+            override val maxTransferSize = 16
+            override val maxPacketSize = 8
+            override fun write(buffer: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int {
+                writes += length
+                if (length == Cbw.SIZE && buffer[offset].toInt() == 0x55 && buffer[offset + 1].toInt() == 0x53) {
+                    val cbw = ByteBuffer.wrap(buffer, offset, length).order(ByteOrder.LITTLE_ENDIAN)
+                    cbw.getInt()
+                    val tag = cbw.getInt()
+                    nextCsw = ByteBuffer.allocate(13).order(ByteOrder.LITTLE_ENDIAN)
+                        .putInt(0x53425355).putInt(tag).putInt(0).put(0).array()
+                } else {
+                    for (i in 0 until length) received += buffer[offset + i]
+                }
+                return length
+            }
+            override fun read(buffer: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int {
+                val csw = nextCsw ?: return -1
+                csw.copyInto(buffer, offset)
+                nextCsw = null
+                return csw.size
+            }
+            override fun clearHaltIn() {}
+            override fun clearHaltOut() {}
+            override fun resetDevice() {}
+        }
+        val payload = ByteArray(48) { it.toByte() }
+        BulkOnlyTransport(pipe).executeOut(Cdb.writeBufferSdram(0x0F4000, 48), payload)
+        assertEquals(listOf(31, 16, 16, 16), writes)
+        assertArrayEquals(payload, received.toByteArray())
+    }
 }
