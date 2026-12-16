@@ -15,16 +15,19 @@ No PC and no drivers are needed. The app drives the optical drive by sending SCS
   - Finds the combined offset (the drive's read offset plus the disc's write offset) from the data sectors and corrects audio tracks with it
   - Detects protections that deliberately corrupt subchannel Q (such as PS1 LibCrypt) and writes them to an SBI file
 - **DVD ripping**: ISO
-- **Redump verification**: the app computes CRC32, MD5 and SHA-1. It compares the track count, order, SHA-1 and available sizes against the DAT from redump.org. When a disc matches, it can also save the files under the Redump title
-- **System and serial detection**: recognizes PlayStation, PlayStation 2, Sega Saturn, Sega CD / Mega CD, PC Engine CD-ROM², PC-FX, 3DO, Neo Geo CD and CD-i, and uses the serial number and similar information in the file names
-- **CHD conversion**: converts ripped BIN / CUE or ISO files to CHD (v5, zlib compression) in the background. The app reads the saved CHD back and checks its SHA-256 against the encoded output before offering to delete source files. Keep SBI files separately.
-- **Drive diagnostics**: checks which commands and read methods the connected drive supports
+- **Dreamcast GD-ROM ripping**: with a supported drive (`HL-DT-ST DVDRAM GT40N`, FW `1.00`), automatically rips the full disc (LD + HD areas) using volatile RAM only — no firmware flashing and no swap trick
+  - When a matching Dreamcast Redump DAT is loaded, automatically converts and verifies as Redump-format BIN / CUE; otherwise falls back to GDI format (unsupported drives can only read the LD area)
+  - Supports offline GDI → Redump BIN / CUE conversion from saved GDI folders
+- **Redump verification**: the app computes CRC32, MD5 and SHA-1. It compares the track count, order, SHA-1 and available sizes against the DAT from redump.org. When a disc matches, it can also save the files under the Redump title. Saved discs can also be verified individually, by folder, or all at once
+- **System and serial detection**: recognizes PlayStation, PlayStation 2, Sega Saturn, Dreamcast, Sega CD / Mega CD, PC Engine CD-ROM², PC-FX, 3DO, Neo Geo CD and CD-i, and uses the serial number and similar information in the file names
+- **CHD conversion**: converts ripped BIN / CUE, ISO, or Dreamcast GD-ROM (Redump BIN / CUE and GDI, using `CHGD` metadata) files to CHD (v5, zlib compression) in the background. The app reads the saved CHD back and checks its SHA-256 against the encoded output before offering to delete source files. Keep SBI files separately.
+- **Drive diagnostics**: checks which commands and read methods the connected drive supports, including GD-ROM ripping support on compatible drives
 
 ### Requirements
 
 - An Android 10 (API 29) or later device that supports USB OTG
-- A USB CD / DVD drive (USB Mass Storage class)
-- If the drive draws a lot of power, a self-powered USB hub or an OTG adapter that can supply power
+- A USB CD / DVD drive (USB Mass Storage class). Full Dreamcast GD-ROM ripping currently requires `HL-DT-ST DVDRAM GT40N` (FW `1.00`)
+- If the drive draws a lot of power (including GT40N), a self-powered USB hub or an OTG adapter that can supply power
 
 ### Usage
 
@@ -79,16 +82,19 @@ PC もドライバも要りません。アプリが USB Mass Storage（Bulk-Only
   - データセクタから結合オフセット（ドライブの読み取りオフセット + ディスクの書き込みオフセット）を求めて、音声トラックを補正します
   - サブチャネル Q を意図的に壊した保護（PS1 の LibCrypt）を検出し、SBI ファイルに書き出します
 - **DVD の吸い出し**: ISO
-- **Redump との照合**: CRC32 / MD5 / SHA-1 を計算し、トラック数、順序、SHA-1、サイズ（記載がある場合）を redump.org の DAT と照合します。一致したらタイトル名で保存することもできます
-- **機種と型番の判定**: PlayStation、PlayStation 2、セガサターン、メガCD、PCエンジン CD-ROM²、PC-FX、3DO、ネオジオCD、CD-i を見分け、型番などをファイル名に使います
-- **CHD への変換**: 吸い出した BIN / CUE や ISO を バックグラウンドで CHD（v5、zlib 圧縮）に変換します。保存した CHD を読み戻し、変換時の SHA-256 と一致した場合に元ファイルを削除するか確認します。SBI は別途保管してください。
-- **ドライブの診断**: 接続したドライブが対応しているコマンドや読み取り方法を調べます
+- **ドリームキャスト GD-ROM の吸い出し**: 対応ドライブ（`HL-DT-ST DVDRAM GT40N`、FW `1.00`）接続時に、ファームウェア書き換え無し・スワップ無し（揮発性 RAM のみ）でフルディスク（LD + HD 全域）を自動で吸い出します
+  - 一致するドリームキャストの Redump DAT を読み込んでいれば Redump 形式の BIN / CUE へ自動変換・照合し、未登録・不一致時は GDI 形式で保存します（非対応ドライブでは LD 領域のみ吸い出し可能です）
+  - 保存済みの GDI フォルダからドライブ不要で Redump BIN / CUE へ変換するオフライン変換（メニュー「GDI → Redump 変換」）にも対応しています
+- **Redump との照合**: CRC32 / MD5 / SHA-1 を計算し、トラック数、順序、SHA-1、サイズ（記載がある場合）を redump.org の DAT と照合します。一致したらタイトル名で保存することもできます。保存済みディスクは個別・フォルダ指定・一括での照合に対応しています
+- **機種と型番の判定**: PlayStation、PlayStation 2、セガサターン、ドリームキャスト、メガCD、PCエンジン CD-ROM²、PC-FX、3DO、ネオジオCD、CD-i を見分け、型番などをファイル名に使います
+- **CHD への変換**: 吸い出した BIN / CUE、ISO、ドリームキャスト GD-ROM（Redump BIN / CUE および GDI、`CHGD` 形式）をバックグラウンドで CHD（v5、zlib 圧縮）に変換します。保存した CHD を読み戻し、変換時の SHA-256 と一致した場合に元ファイルを削除するか確認します。SBI は別途保管してください。
+- **ドライブの診断**: 接続したドライブが対応しているコマンドや読み取り方法、GD-ROM 吸い出し対応可否を調べます
 
 ### 必要なもの
 
 - Android 10（API 29）以降で、USB OTG に対応した端末
-- USB 接続の CD / DVD ドライブ（USB Mass Storage クラスのもの）
-- ドライブの消費電力が大きい場合は、セルフパワーの USB ハブか、給電できる OTG アダプタ
+- USB 接続の CD / DVD ドライブ（USB Mass Storage クラスのもの）。ドリームキャスト GD-ROM のフル吸い出しには現在 `HL-DT-ST DVDRAM GT40N`（FW `1.00`）が必要です
+- ドライブの消費電力が大きい場合（GT40N を含む）は、セルフパワーの USB ハブか、給電できる OTG アダプタ
 
 ### 使い方
 
