@@ -50,16 +50,25 @@ class ChdConverter(
         val files = disc.images.associateBy { it.name }
         files.values.firstOrNull { it.size < 0 }?.let { throw RipException(t(R.string.err_unknown_size, it.name)) }
 
-        val cdPlan = disc.cue?.let { cue ->
-            val plan = ChdEncoder.plan(CueParser.parse(finder.readCue(cue))) { name ->
-                val file = files[name] ?: throw RipException(t(R.string.err_cue_missing, name))
-                if (file.size % CdZlibCodec.MAIN != 0L) throw RipException(t(R.string.err_not_multiple_2352, name))
-                (file.size / CdZlibCodec.MAIN).toInt()
+        val fileFrames: (String) -> Int = { name ->
+            val file = files[name] ?: throw RipException(t(R.string.err_cue_missing, name))
+            if (file.size % CdZlibCodec.MAIN != 0L) throw RipException(t(R.string.err_not_multiple_2352, name))
+            (file.size / CdZlibCodec.MAIN).toInt()
+        }
+        val cdPlan = when {
+            disc.cue != null -> {
+                val cueText = finder.readCue(disc.cue)
+                val isGdRom = CueParser.isGdRomCue(cueText)
+                ChdEncoder.plan(CueParser.parse(cueText), isGdRom = isGdRom, fileFrames = fileFrames)
             }
+            disc.gdi != null -> {
+                ChdEncoder.planGdi(GdiParser.parse(finder.readCue(disc.gdi)), fileFrames)
+            }
+            else -> null
+        }?.also { plan ->
             plan.forEach {
                 log(t(R.string.log_chd_track, it.number, it.chdType, it.frames, it.pregap))
             }
-            plan
         }
         if (cdPlan == null) {
             val image = disc.images.singleOrNull()?.takeIf { it.extension in ISO_EXTENSIONS }
@@ -70,7 +79,7 @@ class ChdConverter(
             }
         }
 
-        val total = cdPlan.sumOf { it.frames.toLong() } * CdZlibCodec.MAIN
+        val total = cdPlan.sumOf { it.fileFrames.toLong() } * CdZlibCodec.MAIN
         val stats = CdStats()
         val used = cdPlan.map { files.getValue(it.file) }.distinctBy { it.uri }
         val result = write(disc.copy(images = used), total) { out, temp, onBytes, check, onSize ->

@@ -17,9 +17,23 @@ data class CueTrack(
     val index01: Int,
     /** PREGAP コマンドの長さ（ファイルには含まれない無音/無データ）。 */
     val pregap: Int,
+    /** Redump Dreamcast CUE で `REM HIGH-DENSITY AREA` 以降に属するか。 */
+    val highDensity: Boolean = false,
 )
 
 object CueParser {
+    /** Redump 形式の Dreamcast マルチ CUE かどうか（MAME の `is_gdicue` と同じ判定）。 */
+    fun isGdRomCue(cue: String): Boolean {
+        var hasSingle = false
+        var hasHigh = false
+        cue.removePrefix("\uFEFF").lineSequence().forEach { line ->
+            val trimmed = line.trim().uppercase()
+            if (trimmed == "REM SINGLE-DENSITY AREA") hasSingle = true
+            if (trimmed == "REM HIGH-DENSITY AREA") hasHigh = true
+        }
+        return hasSingle && hasHigh
+    }
+
     fun parse(cue: String): List<CueTrack> {
         val tracks = mutableListOf<CueTrack>()
         var file: String? = null
@@ -28,17 +42,29 @@ object CueParser {
         var index00: Int? = null
         var index01: Int? = null
         var pregap = 0
+        var highDensity = false
         var inTrack = false
 
         fun close() {
             if (!inTrack) return
             tracks += CueTrack(
                 number, type, file ?: throw RipException(t(R.string.err_cue_no_file, number)),
-                index00, index01 ?: throw RipException(t(R.string.err_cue_no_index, number)), pregap,
+                index00, index01 ?: throw RipException(t(R.string.err_cue_no_index, number)), pregap, highDensity,
             )
         }
 
-        cue.removePrefix("﻿").lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+        cue.removePrefix("\uFEFF").lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+            val upper = line.uppercase()
+            if (upper == "REM SINGLE-DENSITY AREA") {
+                close(); inTrack = false
+                highDensity = false
+                return@forEach
+            }
+            if (upper == "REM HIGH-DENSITY AREA") {
+                close(); inTrack = false
+                highDensity = true
+                return@forEach
+            }
             val words = tokens(line)
             when (words.first().uppercase()) {
                 "FILE" -> {
@@ -85,13 +111,19 @@ data class CdTrackPlan(
     val file: String,
     /** ファイル内でこのトラックが始まるフレーム（INDEX 00 があればそこ）。 */
     val startFrame: Int,
-    /** CHDに入れるフレーム数（ファイルに含まれるプリギャップを含む）。 */
+    /** CHDに入れるフレーム数（ファイルに含まれるプリギャップおよび GD-ROM の PAD を含む）。 */
     val frames: Int,
     val pregap: Int,
-    /** プリギャップのデータがファイルに含まれているか。PREGAPコマンドのものは含まれない。 */
+    /** プリギャップのデータがファイルに含まれているか。PREGAPコマンドや GDI の仮想プリギャップは含まれない。 */
     val pregapStored: Boolean,
+    /** Dreamcast GD-ROM の `CHGD` メタデータを使うか。 */
+    val isGdRom: Boolean = false,
+    /** GD-ROM の Single-Density 領域末尾に挿入するゼロパディングフレーム数（LBA 45000 揃え用）。 */
+    val padFrames: Int = 0,
 ) {
     val isAudio get() = cueType == "AUDIO"
+    /** ファイルから実際に読み出すフレーム数。 */
+    val fileFrames get() = frames - padFrames
     val chdType get() = when (cueType) {
         "AUDIO" -> "AUDIO"
         "MODE1/2352" -> "MODE1_RAW"
@@ -101,43 +133,115 @@ data class CdTrackPlan(
     /** CHDの中では、各トラックを4フレームの倍数に揃えて置く（足りない分は0）。 */
     val paddedFrames get() = (frames + 3) / 4 * 4
 
-    fun metadata() = ChdMetadata(
-        "CHT2",
-        ("TRACK:$number TYPE:$chdType SUBTYPE:NONE FRAMES:$frames PREGAP:$pregap " +
-            "PGTYPE:${if (pregapStored) "V" else ""}$chdType PGSUB:NONE POSTGAP:0\u0000").toByteArray(Charsets.US_ASCII),
-    )
+    fun metadata() = if (isGdRom) {
+        ChdMetadata(
+            "CHGD",
+            ("TRACK:$number TYPE:$chdType SUBTYPE:NONE FRAMES:$frames PAD:$padFrames PREGAP:$pregap " +
+                "PGTYPE:${if (pregapStored) "V" else ""}$chdType PGSUB:NONE POSTGAP:0\u0000").toByteArray(Charsets.US_ASCII),
+        )
+    } else {
+        ChdMetadata(
+            "CHT2",
+            ("TRACK:$number TYPE:$chdType SUBTYPE:NONE FRAMES:$frames PREGAP:$pregap " +
+                "PGTYPE:${if (pregapStored) "V" else ""}$chdType PGSUB:NONE POSTGAP:0\u0000").toByteArray(Charsets.US_ASCII),
+        )
+    }
 }
 
 object ChdEncoder {
     const val CD_FRAME = CdZlibCodec.FRAME
     const val CD_FRAMES_PER_HUNK = 8
     const val DVD_SECTOR = 2048
+    const val GDROM_HD_START = 45_000
     private const val DVD_HUNK = DVD_SECTOR * 8
     private const val RAW_SECTOR = CdZlibCodec.MAIN
 
     /**
      * CUEのトラックを、CHDに入れる形に直す。
+     * [isGdRom] が true のとき、MAME `adjust_high_density_area` と同様に
+     * Single-Density 最終トラックへ LBA 45000 までの PAD を付加し `CHGD` メタデータを使う。
      * @param fileFrames ファイル名から、そのファイルのフレーム数（2352バイト単位）を返す
      */
-    fun plan(tracks: List<CueTrack>, fileFrames: (String) -> Int): List<CdTrackPlan> = tracks.mapIndexed { i, track ->
-        if (track.type != "AUDIO" && track.type != "MODE1/2352" && track.type != "MODE2/2352") {
-            throw RipException(t(R.string.err_unsupported_track, track.number, track.type))
+    fun plan(tracks: List<CueTrack>, isGdRom: Boolean = false, fileFrames: (String) -> Int): List<CdTrackPlan> {
+        val base = tracks.mapIndexed { i, track ->
+            if (track.type != "AUDIO" && track.type != "MODE1/2352" && track.type != "MODE2/2352") {
+                throw RipException(t(R.string.err_unsupported_track, track.number, track.type))
+            }
+            val size = fileFrames(track.file)
+            val start = track.index00 ?: track.index01
+            val next = tracks.getOrNull(i + 1)?.takeIf { it.file == track.file }
+            val end = next?.let { it.index00 ?: it.index01 } ?: size
+            if (end <= start || end > size) throw RipException(t(R.string.err_track_range, track.number, track.file))
+            val stored = track.index00 != null
+            CdTrackPlan(
+                number = track.number,
+                cueType = track.type,
+                file = track.file,
+                startFrame = start,
+                frames = end - start,
+                pregap = if (stored) track.index01 - track.index00 else track.pregap,
+                pregapStored = stored,
+                isGdRom = isGdRom,
+            )
+        }.toMutableList()
+
+        if (isGdRom) {
+            var physOfs = 0
+            for (i in 1 until base.size) {
+                val prev = base[i - 1]
+                if (tracks[i].highDensity && !tracks[i - 1].highDensity) {
+                    val dif = GDROM_HD_START - (physOfs + prev.frames)
+                    if (dif < 0) throw RipException(t(R.string.err_gdi_invalid))
+                    base[i - 1] = prev.copy(frames = prev.frames + dif, padFrames = dif)
+                    physOfs = GDROM_HD_START
+                } else {
+                    physOfs += prev.frames
+                }
+            }
         }
-        val size = fileFrames(track.file)
-        val start = track.index00 ?: track.index01
-        val next = tracks.getOrNull(i + 1)?.takeIf { it.file == track.file }
-        val end = next?.let { it.index00 ?: it.index01 } ?: size
-        if (end <= start || end > size) throw RipException(t(R.string.err_track_range, track.number, track.file))
-        val stored = track.index00 != null
-        CdTrackPlan(
-            number = track.number,
-            cueType = track.type,
-            file = track.file,
-            startFrame = start,
-            frames = end - start,
-            pregap = if (stored) track.index01 - track.index00 else track.pregap,
-            pregapStored = stored,
-        )
+        return base
+    }
+
+    /**
+     * GDI のトラック一覧を、MAME `parse_gdi` と同じ規則で `CHGD` 用の CHD プランに変換する。
+     */
+    fun planGdi(entries: List<GdiEntry>, fileFrames: (String) -> Int): List<CdTrackPlan> {
+        if (entries.size < 3) throw RipException(t(R.string.err_gdi_invalid))
+        val plans = mutableListOf<CdTrackPlan>()
+        var prevPhysOfs = 0
+        entries.forEachIndexed { i, entry ->
+            if (entry.sectorSize != RAW_SECTOR) throw RipException(t(R.string.err_gdi_sector_size))
+            val count = fileFrames(entry.fileName)
+            if (count <= 0) throw RipException(t(R.string.err_track_range, entry.number, entry.fileName))
+            val cueType = if ((entry.control and 4) != 0) "MODE1/2352" else "AUDIO"
+            var pregap = 0
+            var physOfs = entry.startLba
+
+            if (i > 0) {
+                val prev = plans[i - 1]
+                val dif = physOfs - (prevPhysOfs + prev.frames)
+                if (dif < 0) throw RipException(t(R.string.err_gdi_invalid))
+                if (physOfs == GDROM_HD_START) {
+                    plans[i - 1] = prev.copy(frames = prev.frames + dif, padFrames = dif)
+                } else {
+                    pregap = dif
+                    physOfs -= dif
+                }
+            }
+            plans += CdTrackPlan(
+                number = entry.number,
+                cueType = cueType,
+                file = entry.fileName,
+                startFrame = 0,
+                frames = count,
+                pregap = pregap,
+                pregapStored = false,
+                isGdRom = true,
+                padFrames = 0,
+            )
+            prevPhysOfs = physOfs
+        }
+        return plans
     }
 
     /**
@@ -166,7 +270,7 @@ object ChdEncoder {
             for (track in plan) {
                 open(track.file).use { input ->
                     skipFully(input, track.startFrame.toLong() * RAW_SECTOR, track.file)
-                    var left = track.frames
+                    var left = track.fileFrames
                     while (left > 0) {
                         check()
                         val n = minOf(left, chunk)
@@ -178,7 +282,15 @@ object ChdEncoder {
                         left -= n
                     }
                 }
-                repeat(track.paddedFrames - track.frames) { writer.write(padding) }
+                // GD-ROM の PAD フレーム + 4フレーム境界のパディングをゼロで埋める
+                var padLeft = track.padFrames + (track.paddedFrames - track.frames)
+                val zeroChunk = ByteArray(minOf(chunk, maxOf(1, padLeft)) * CD_FRAME)
+                while (padLeft > 0) {
+                    check()
+                    val n = minOf(padLeft, chunk)
+                    writer.write(zeroChunk, 0, n * CD_FRAME)
+                    padLeft -= n
+                }
             }
             writer.finish(plan.map { it.metadata() }, out, onSize)
         }
