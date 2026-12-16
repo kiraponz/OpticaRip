@@ -33,9 +33,12 @@ import com.kira3.imageripping.drive.Diagnostics
 import com.kira3.imageripping.rip.ChdResult
 import com.kira3.imageripping.rip.DatParser
 import com.kira3.imageripping.rip.DatStore
+import com.kira3.imageripping.rip.GdiToRedumpConverter
+import com.kira3.imageripping.rip.SafOutputTarget
 import com.kira3.imageripping.rip.SavedDisc
 import com.kira3.imageripping.rip.SavedDiscFinder
 import com.kira3.imageripping.rip.SavedDiscVerifier
+import com.kira3.imageripping.rip.SavedGdiDisc
 import com.kira3.imageripping.ui.MainActions
 import com.kira3.imageripping.ui.MainScreen
 import com.kira3.imageripping.ui.MainUiState
@@ -92,11 +95,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickVerifyFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) startVerify { it.fromPicked(uris) }
+        if (uris.isNotEmpty()) startVerifyAll { listOf(it.fromPicked(uris)) }
+    }
+
+    private val pickVerifyFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) startVerifyAll { it.list(uri) }
     }
 
     private val pickConvertFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) startConvert(uris)
+    }
+
+    private val pickGdiConvertFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching { SavedDiscFinder(contentResolver).listGdi(uri) }.getOrDefault(emptyList())
+            }
+            when (found.size) {
+                0 -> Toast.makeText(this@MainActivity, R.string.gdi_convert_none_found, Toast.LENGTH_LONG).show()
+                1 -> startGdiConvert(found[0])
+                else -> ui.gdiConvertChoices = found
+            }
+        }
     }
 
     private val usbReceiver = object : BroadcastReceiver() {
@@ -142,13 +163,18 @@ class MainActivity : ComponentActivity() {
                 DatStore.forApp(this).clear()
                 refreshDats()
             },
-            onVerifyDisc = { disc -> startVerify { disc } },
+            onVerifyDisc = { disc -> startVerifyAll { listOf(disc) } },
+            onVerifyAll = { discs -> startVerifyAll { discs } },
+            onVerifyPickFolder = { pickVerifyFolder.launch(outputFolder) },
             onVerifyPickFiles = { pickVerifyFiles.launch(arrayOf("*/*")) },
             onConvert = ::onConvertClicked,
             onConvertDisc = { disc ->
-                startConvert((disc.images + listOfNotNull(disc.cue)).map { it.uri }, disc.folder)
+                startConvert((disc.images + listOfNotNull(disc.cue, disc.gdi)).map { it.uri }, disc.folder)
             },
             onConvertPickFiles = { pickConvertFiles.launch(arrayOf("*/*")) },
+            onConvertGdi = ::onConvertGdiClicked,
+            onConvertGdiDisc = ::startGdiConvert,
+            onConvertGdiPickFolder = { pickGdiConvertFolder.launch(outputFolder) },
             onDeleteSources = ::deleteSources,
             onKeepSources = Tasks::dismissConversion,
             onAnswer = Tasks::answer,
@@ -282,7 +308,19 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             ui.convertChoices = withContext(Dispatchers.IO) {
-                runCatching { SavedDiscFinder(contentResolver).list(folder) }.getOrDefault(emptyList())
+                val finder = SavedDiscFinder(contentResolver)
+                val standard = runCatching { finder.list(folder) }.getOrDefault(emptyList())
+                val gdis = runCatching { finder.listGdi(folder) }.getOrDefault(emptyList()).map { g ->
+                    SavedDisc(
+                        name = "${g.name}/ (GDI)",
+                        images = g.tracks.map { it.file },
+                        cue = null,
+                        missing = g.missing,
+                        folder = g.name,
+                        gdi = g.gdi,
+                    )
+                }
+                (standard + gdis).sortedBy { it.name.lowercase() }
             }
         }
     }
@@ -304,6 +342,75 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun onConvertGdiClicked() {
+        if (Tasks.isRunning) return
+        val folder = writableOutputFolder()
+        if (folder == null) {
+            Tasks.log(t(R.string.no_writable_folder))
+            pickFolder.launch(null)
+            return
+        }
+        lifecycleScope.launch {
+            val hasDat = withContext(Dispatchers.IO) { DatStore.forApp(this@MainActivity).list().isNotEmpty() }
+            if (!hasDat) {
+                Toast.makeText(this@MainActivity, R.string.verify_need_dat, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            ui.gdiConvertChoices = withContext(Dispatchers.IO) {
+                runCatching { SavedDiscFinder(contentResolver).listGdi(folder) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    private fun startGdiConvert(gdi: SavedGdiDisc) {
+        val folder = writableOutputFolder() ?: run {
+            Tasks.log(t(R.string.no_writable_folder))
+            pickFolder.launch(null)
+            return
+        }
+        if (!Tasks.begin(Tasks.Kind.VERIFY)) return
+        verifyJob = lifecycleScope.launch {
+            var outcome: Tasks.Outcome? = null
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val index = DatStore.forApp(this@MainActivity).loadIndex()
+                    val output = SafOutputTarget(contentResolver, folder)
+                    try {
+                        GdiToRedumpConverter(
+                            output = output,
+                            tempDir = cacheDir,
+                            redump = index,
+                            useRedumpNames = ui.useRedumpNames,
+                            log = Tasks::log,
+                            onProgress = Tasks::progress,
+                            confirmOverwrite = Tasks::askOverwrite,
+                        ).convert(gdi) { file ->
+                            contentResolver.openInputStream(file.uri)
+                                ?: throw java.io.IOException(t(R.string.err_cannot_open, file.name))
+                        }
+                    } catch (e: Throwable) {
+                        output.deleteCreated()
+                        throw e
+                    }
+                }
+                Tasks.log("")
+                Tasks.log(t(R.string.log_finished))
+                outcome = Tasks.Outcome.Success(result)
+            } catch (e: CancellationException) {
+                Tasks.log("")
+                Tasks.log(t(R.string.result_cancelled_title))
+                outcome = Tasks.Outcome.Cancelled
+            } catch (e: Exception) {
+                val msg = e.message ?: e.javaClass.simpleName
+                Tasks.log("")
+                Tasks.log(t(R.string.log_aborted, msg))
+                outcome = Tasks.Outcome.Failed(msg)
+            } finally {
+                Tasks.end(outcome)
+            }
+        }
+    }
+
     private fun deleteSources(done: ChdResult) {
         lifecycleScope.launch {
             val sources = done.sources
@@ -313,14 +420,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startVerify(disc: (SavedDiscFinder) -> SavedDisc) {
+    private fun startVerifyAll(discs: (SavedDiscFinder) -> List<SavedDisc>) {
         if (!Tasks.begin(Tasks.Kind.VERIFY)) return
         verifyJob = lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     val finder = SavedDiscFinder(contentResolver)
                     val index = DatStore.forApp(this@MainActivity).loadIndex()
-                    SavedDiscVerifier(finder, index, Tasks::log, Tasks::progress).verify(disc(finder))
+                    SavedDiscVerifier(finder, index, Tasks::log, Tasks::progress).verifyAll(discs(finder))
                 }
                 Tasks.log("")
                 Tasks.log(t(R.string.log_finished))

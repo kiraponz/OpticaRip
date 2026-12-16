@@ -42,7 +42,12 @@
     <string name="after_rip_conflict_message">Ripping is finished. A file with the same name exists in the destination. Overwrite it? If you save with a new name, the temporary name is kept.</string>
     <string name="verify">Verify</string>
     <string name="verify_title">Disc to verify</string>
+    <string name="verify_all">Verify all in this folder (%1$d discs)</string>
+    <string name="verify_pick_folder">Choose a folder…</string>
     <string name="verify_pick_files">Choose other files…</string>
+    <string name="convert_gdi_redump">Convert GDI to Redump</string>
+    <string name="convert_gdi_title">GDI to convert</string>
+    <string name="gdi_convert_none_found">No .gdi files found in the selected folder</string>
     <string name="verify_need_dat">Load a Redump DAT with “Add DAT” first</string>
     <string name="dat_importing">Redump DAT: loading…</string>
     <string name="dat_import_result">DAT import</string>

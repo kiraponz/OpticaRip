@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +77,7 @@ import com.kira3.imageripping.rip.RedumpMatch
 import com.kira3.imageripping.rip.RipProgress
 import com.kira3.imageripping.rip.RipResult
 import com.kira3.imageripping.rip.SavedDisc
+import com.kira3.imageripping.rip.SavedGdiDisc
 
 /** 画面に出す設定まわりの状態。吸い出し・診断の進行は [Tasks.State] から来る。 */
 class MainUiState {
@@ -90,6 +92,7 @@ class MainUiState {
     var importResult by mutableStateOf<List<String>?>(null)
     var verifyChoices by mutableStateOf<List<SavedDisc>?>(null)
     var convertChoices by mutableStateOf<List<SavedDisc>?>(null)
+    var gdiConvertChoices by mutableStateOf<List<SavedGdiDisc>?>(null)
 }
 
 class MainActions(
@@ -101,10 +104,15 @@ class MainActions(
     val onAddDat: () -> Unit,
     val onDeleteDats: () -> Unit,
     val onVerifyDisc: (SavedDisc) -> Unit,
+    val onVerifyAll: (List<SavedDisc>) -> Unit,
+    val onVerifyPickFolder: () -> Unit,
     val onVerifyPickFiles: () -> Unit,
     val onConvert: () -> Unit,
     val onConvertDisc: (SavedDisc) -> Unit,
     val onConvertPickFiles: () -> Unit,
+    val onConvertGdi: () -> Unit,
+    val onConvertGdiDisc: (SavedGdiDisc) -> Unit,
+    val onConvertGdiPickFolder: () -> Unit,
     val onDeleteSources: (ChdResult) -> Unit,
     val onKeepSources: () -> Unit,
     val onAnswer: (Tasks.OverwriteQuestion, OverwriteChoice) -> Unit,
@@ -172,6 +180,11 @@ private fun OverflowMenu(enabled: Boolean, actions: MainActions) {
             text = { Text(stringResource(R.string.convert)) },
             enabled = enabled,
             onClick = { open = false; actions.onConvert() },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.convert_gdi_redump)) },
+            enabled = enabled,
+            onClick = { open = false; actions.onConvertGdi() },
         )
         HorizontalDivider()
         DropdownMenuItem(
@@ -534,6 +547,20 @@ private fun Dialogs(ui: MainUiState, task: Tasks.State, actions: MainActions) {
             title = { Text(stringResource(R.string.verify_title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (discs.size >= 2) {
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    stringResource(R.string.verify_all, discs.size),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { ui.verifyChoices = null; actions.onVerifyAll(discs) },
+                        )
+                        HorizontalDivider()
+                    }
                     discs.forEach { disc ->
                         ListItem(
                             headlineContent = { Text(disc.name) },
@@ -541,6 +568,12 @@ private fun Dialogs(ui: MainUiState, task: Tasks.State, actions: MainActions) {
                             modifier = Modifier.clickable { ui.verifyChoices = null; actions.onVerifyDisc(disc) },
                         )
                     }
+                    if (discs.isNotEmpty()) HorizontalDivider()
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.verify_pick_folder)) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { ui.verifyChoices = null; actions.onVerifyPickFolder() },
+                    )
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.verify_pick_files)) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -549,6 +582,31 @@ private fun Dialogs(ui: MainUiState, task: Tasks.State, actions: MainActions) {
                 }
             },
             confirmButton = { TextButton(onClick = { ui.verifyChoices = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+
+    ui.gdiConvertChoices?.let { discs ->
+        AlertDialog(
+            onDismissRequest = { ui.gdiConvertChoices = null },
+            title = { Text(stringResource(R.string.convert_gdi_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    discs.forEach { disc ->
+                        ListItem(
+                            headlineContent = { Text(disc.name) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { ui.gdiConvertChoices = null; actions.onConvertGdiDisc(disc) },
+                        )
+                    }
+                    if (discs.isNotEmpty()) HorizontalDivider()
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.verify_pick_folder)) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { ui.gdiConvertChoices = null; actions.onConvertGdiPickFolder() },
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { ui.gdiConvertChoices = null }) { Text(stringResource(R.string.close)) } },
         )
     }
 

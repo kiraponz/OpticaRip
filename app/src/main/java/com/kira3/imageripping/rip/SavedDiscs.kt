@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
@@ -35,11 +36,16 @@ data class SavedDisc(
     val cue: SavedFile?,
     val missing: List<String> = emptyList(),
     val folder: String? = null,
+    val gdi: SavedFile? = null,
 ) {
     val totalBytes get() = images.sumOf { it.size.coerceAtLeast(0) } + (cue?.size?.coerceAtLeast(0) ?: 0)
 
     /** 拡張子を除いたファイル名。変換後のファイル名に使う。 */
-    val baseName get() = (cue ?: images.first()).name.substringBeforeLast('.')
+    val baseName get() = when {
+        gdi != null && gdi.name.equals("disc.gdi", ignoreCase = true) && !folder.isNullOrBlank() -> folder
+        gdi != null -> gdi.name.substringBeforeLast('.')
+        else -> (cue ?: images.first()).name.substringBeforeLast('.')
+    }
 
     companion object {
         /**
@@ -60,14 +66,63 @@ data class SavedDisc(
                     missing = referenced.filter { it !in byName },
                 )
             }
+            // GDI が参照しているトラックファイルは通常照合の単独イメージ扱いから除外する
+            files.filter { it.isGdi }.forEach { gdi ->
+                used += gdi.name
+                runCatching { GdiParser.parse(readText(gdi)) }.getOrDefault(emptyList()).forEach { used += it.fileName }
+            }
             val loose = files.filter { it.name !in used && it.isImage }.map { SavedDisc(it.name, listOf(it), null) }
             return (discs + loose).sortedBy { it.name.lowercase(Locale.ROOT) }
         }
     }
 }
 
+/** .gdi ファイルの1トラック行。 */
+data class GdiEntry(
+    val number: Int,
+    val startLba: Int,
+    val control: Int,
+    val sectorSize: Int,
+    val fileName: String,
+)
+
+object GdiParser {
+    private val LINE = Regex("""^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:"([^"]+)"|(\S+))\s+\d+\s*$""")
+
+    fun parse(text: String): List<GdiEntry> {
+        val lines = text.removePrefix("\uFEFF").lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty()) return emptyList()
+        return lines.drop(1).mapNotNull { line ->
+            val m = LINE.matchEntire(line) ?: return@mapNotNull null
+            GdiEntry(
+                number = m.groupValues[1].toInt(),
+                startLba = m.groupValues[2].toInt(),
+                control = m.groupValues[3].toInt(),
+                sectorSize = m.groupValues[4].toInt(),
+                fileName = m.groupValues[5].ifEmpty { m.groupValues[6] },
+            )
+        }
+    }
+}
+
+data class SavedGdiTrack(
+    val number: Int,
+    val startLba: Int,
+    val control: Int,
+    val sectorSize: Int,
+    val file: SavedFile,
+)
+
+data class SavedGdiDisc(
+    val name: String,
+    val gdi: SavedFile,
+    val tracks: List<SavedGdiTrack>,
+    val missing: List<String> = emptyList(),
+)
+
 private val SavedFile.extension get() = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 private val SavedFile.isCue get() = extension == "cue"
+private val SavedFile.isGdi get() = extension == "gdi"
 private val SavedFile.isImage get() = extension in setOf("bin", "iso", "img")
 
 /** SAFのフォルダやファイルから、照合できるディスクを集める。 */
@@ -90,6 +145,39 @@ class SavedDiscFinder(private val resolver: ContentResolver) {
         return (inFolders + inRoot).sortedBy { it.name.lowercase(Locale.ROOT) }
     }
 
+    /** 保存先（または選択したフォルダ）の直下および1階層下から GDI ディスクを探す。 */
+    fun listGdi(treeUri: Uri): List<SavedGdiDisc> {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val (dirs, files) = children(treeUri, rootId).partition { it.second }
+        val rootName = runCatching {
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+            resolver.query(docUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        val inRoot = groupGdi(files.map { it.first }, folderLabel = rootName)
+        val inFolders = dirs.flatMap { (dir, _) ->
+            val id = DocumentsContract.getDocumentId(dir.uri)
+            groupGdi(children(treeUri, id).filter { !it.second }.map { it.first }, folderLabel = dir.name)
+        }
+        return (inFolders + inRoot).sortedBy { it.name.lowercase(Locale.ROOT) }
+    }
+
+    private fun groupGdi(files: List<SavedFile>, folderLabel: String?): List<SavedGdiDisc> {
+        val byName = files.associateBy { it.name }
+        val gdiFiles = files.filter { it.isGdi }
+        return gdiFiles.map { gdi ->
+            val entries = runCatching { GdiParser.parse(readText(gdi)) }.getOrDefault(emptyList())
+            val missing = entries.map { it.fileName }.filter { it !in byName }
+            val tracks = entries.mapNotNull { e ->
+                val f = byName[e.fileName] ?: return@mapNotNull null
+                SavedGdiTrack(e.number, e.startLba, e.control, e.sectorSize, f)
+            }
+            val label = if (gdiFiles.size == 1 && !folderLabel.isNullOrBlank()) folderLabel else gdi.name.substringBeforeLast('.')
+            SavedGdiDisc(label, gdi, tracks, missing)
+        }
+    }
+
     /** ユーザーが選んだファイルを1枚分としてまとめる（CUEを選んでいれば、その中の順に並べる）。 */
     fun fromPicked(uris: List<Uri>): SavedDisc {
         val files = uris.distinct().map { uri ->
@@ -99,6 +187,13 @@ class SavedDiscFinder(private val resolver: ContentResolver) {
         }
         if (files.count { it.isCue } > 1) throw IOException(t(R.string.err_multiple_cues))
         val cue = files.firstOrNull { it.isCue }
+        val gdi = files.firstOrNull { it.isGdi }
+        if (gdi != null && cue == null) {
+            val others = files.filter { it !== gdi }
+            val order = GdiParser.parse(readText(gdi)).map { it.fileName }
+            val images = cueSources(order, others) { it.name }
+            return SavedDisc(gdi.name.substringBeforeLast('.'), images, null, order - images.map { it.name }.toSet(), gdi = gdi)
+        }
         val others = files.filter { it !== cue }
         if (cue == null) return SavedDisc(files.first().name.substringBeforeLast('.'), others, null)
         val order = CueSheet.referencedFiles(readText(cue))
@@ -151,6 +246,15 @@ class SavedDiscFinder(private val resolver: ContentResolver) {
     }
 }
 
+/** 複数ディスクを一括照合したときの集計。 */
+data class BatchVerifySummary(
+    val total: Int,
+    val verified: Int,
+    val partial: Int,
+    val notFound: Int,
+    val failed: Int,
+)
+
 /** 保存済みのディスクをDATと照合する。 */
 class SavedDiscVerifier(
     private val finder: SavedDiscFinder,
@@ -158,6 +262,42 @@ class SavedDiscVerifier(
     private val log: (String) -> Unit,
     private val onProgress: (RipProgress) -> Unit,
 ) {
+    /** 複数のディスクを順に照合し、2枚以上なら最後に集計をログへ出す。 */
+    suspend fun verifyAll(discs: List<SavedDisc>): BatchVerifySummary {
+        if (discs.isEmpty()) throw IOException(t(R.string.err_nothing_to_verify))
+        if (discs.size == 1) {
+            return when (verify(discs[0])) {
+                is RedumpMatch.Verified -> BatchVerifySummary(1, 1, 0, 0, 0)
+                is RedumpMatch.Partial -> BatchVerifySummary(1, 0, 1, 0, 0)
+                RedumpMatch.NotFound -> BatchVerifySummary(1, 0, 0, 1, 0)
+            }
+        }
+        var verified = 0
+        var partial = 0
+        var notFound = 0
+        var failed = 0
+        discs.forEachIndexed { i, disc ->
+            currentCoroutineContext().ensureActive()
+            if (i > 0) log("")
+            log(t(R.string.log_verify_batch_item, i + 1, discs.size, disc.name))
+            try {
+                when (verify(disc)) {
+                    is RedumpMatch.Verified -> verified++
+                    is RedumpMatch.Partial -> partial++
+                    RedumpMatch.NotFound -> notFound++
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed++
+                log(t(R.string.log_aborted, e.message ?: e.javaClass.simpleName))
+            }
+        }
+        log("")
+        log(t(R.string.log_verify_batch_summary, discs.size, verified, partial, notFound, failed))
+        return BatchVerifySummary(discs.size, verified, partial, notFound, failed)
+    }
+
     suspend fun verify(disc: SavedDisc): RedumpMatch {
         log(t(R.string.log_verify_header, disc.name))
         disc.missing.firstOrNull()?.let { throw IOException(t(R.string.err_cue_missing, it)) }
