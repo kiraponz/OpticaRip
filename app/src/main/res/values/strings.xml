@@ -11,8 +11,8 @@
     <string name="output_folder">Save to: %1$s</string>
     <string name="change_folder">Change</string>
     <string name="progress_format">%1$s  %2$.1f%%  %3$.2f MiB/s  %4$s left</string>
-    <string name="channel_progress">Ripping progress</string>
-    <string name="channel_done">Ripping complete</string>
+    <string name="channel_progress">Disc task progress</string>
+    <string name="channel_done">Disc task results</string>
     <string name="ripping">Ripping</string>
     <string name="preparing">Preparing…</string>
     <string name="rip_done">Rip complete: %1$s</string>
@@ -86,4 +86,14 @@
     <string name="convert_delete_question">Delete the original files? This can\'t be undone.</string>
     <string name="keep_files">Keep</string>
     <string name="delete">Delete</string>
+    <string name="err_ambiguous_source">More than one file named %1$s was selected. Select one copy.</string>
+    <string name="err_multiple_cues">Select just one CUE sheet at a time.</string>
+    <string name="err_restore">Could not restore these originals. Keep their .bak files: %1$s</string>
+    <string name="log_backup_left">Original retained as a backup: %1$s</string>
+    <string name="convert_failed">CHD conversion failed</string>
+    <string name="err_chd_mismatch">The saved CHD differs from the encoded data.</string>
+    <string name="log_chd_space">Temporary storage has %1$d MiB free for %2$d MiB of input. Conversion may run out of space.</string>
+    <string name="err_chd_space">Insufficient internal storage for the temporary CHD.</string>
+    <string name="progress_chd_write">Writing CHD</string>
+    <string name="progress_chd_verify">Verifying saved CHD</string>
 </resources>

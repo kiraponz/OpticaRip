@@ -5,8 +5,11 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.BufferedOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.util.UUID
 import java.io.OutputStream
 import com.kira3.imageripping.R
+import com.kira3.imageripping.Tasks
 import com.kira3.imageripping.t
 
 /**
@@ -21,6 +24,9 @@ interface OutputTarget {
      *   それまでは既存のファイルに手を付けない
      */
     fun create(fileName: String, mimeType: String = "application/octet-stream", replace: Boolean = false): OutputStream
+
+    /** 確定前の出力を読み戻す。 */
+    fun openCreated(fileName: String): InputStream
 
     /**
      * このセッションで作った [fileName] を [newName] に変える。実際の変更は [commit] で行う。
@@ -60,6 +66,43 @@ fun availableName(base: String, fileNames: (String) -> List<String>, exists: (St
     }
 }
 
+/** SAFのリネームはURIを変更しうる。退避先のURIは復旧が終わるまで保持する。 */
+internal fun <T> commitWithBackups(
+    originals: List<Pair<T, String>>,
+    rename: (T, String) -> T,
+    delete: (T) -> Boolean,
+    discardNew: () -> Unit,
+    onBackupLeft: (T) -> Unit,
+    publish: () -> Unit,
+) {
+    val backups = mutableListOf<Pair<T, String>>()
+    try {
+        for ((original, name) in originals) {
+            val backup = rename(original, "OpticaRip-${UUID.randomUUID()}.bak")
+            backups += backup to name
+        }
+        publish()
+    } catch (failure: Throwable) {
+        // 先に新規ファイルを消す。元の名前に戻した後で同じURIを削除してはいけない。
+        runCatching(discardNew).onFailure(failure::addSuppressed)
+        val remaining = mutableListOf<String>()
+        for ((backup, name) in backups.asReversed()) {
+            runCatching { rename(backup, name) }.onFailure {
+                failure.addSuppressed(it)
+                remaining += "$name ($backup)"
+            }
+        }
+        if (remaining.isNotEmpty()) throw IOException(t(R.string.err_restore, remaining.joinToString()), failure)
+        throw failure
+    }
+    // 確定後の掃除が失敗しても、新しい出力を取り消さない。
+    for ((backup, _) in backups) {
+        if (!runCatching { delete(backup) }.getOrDefault(false)) {
+            onBackupLeft(backup)
+        }
+    }
+}
+
 /** Storage Access Framework でユーザーが選んだフォルダに書き出す。 */
 class SafOutputTarget(
     private val resolver: ContentResolver,
@@ -94,13 +137,20 @@ class SafOutputTarget(
         val (dir, fileOnly) = split(fileName)
         val replacing = replace && exists(fileName)
         // 置き換えの場合は一時名で書き、最後に差し替える（途中で失敗しても既存のファイルが残る）
-        val name = if (replacing) "$fileOnly.$TEMP_SUFFIX" else fileOnly
+        val name = if (replacing) "OpticaRip-${UUID.randomUUID()}.$TEMP_SUFFIX" else fileOnly
         val type = if (replacing) "application/octet-stream" else mimeType
         val uri = DocumentsContract.createDocument(resolver, documentUri(dirId(dir, create = true)), type, name)
             ?: throw IOException(t(R.string.err_create, name))
         created += Created(uri, dir, name, dir, fileOnly, replacing)
         val stream = resolver.openOutputStream(uri) ?: throw IOException(t(R.string.err_open_output, name))
         return BufferedOutputStream(stream, 1 shl 20)
+    }
+
+    override fun openCreated(fileName: String): InputStream {
+        val (dir, name) = split(fileName)
+        val file = created.singleOrNull { it.finalDir == dir && it.finalName == name }
+            ?: throw IOException(t(R.string.err_not_ours, fileName))
+        return resolver.openInputStream(file.uri) ?: throw IOException(t(R.string.err_cannot_open, name))
     }
 
     override fun rename(fileName: String, newName: String, replace: Boolean) {
@@ -123,20 +173,33 @@ class SafOutputTarget(
                     ?: throw IOException(t(R.string.err_move, file.finalName, file.finalDir ?: t(R.string.destination)))
                 file.dir = file.finalDir
             }
-            if (file.writtenAs != file.finalName) {
-                if (file.replace) {
-                    findChild(dirId(file.dir, create = false), file.finalName)
-                        ?.let { DocumentsContract.deleteDocument(resolver, documentUri(it)) }
-                }
-                DocumentsContract.renameDocument(resolver, file.uri, file.finalName)
-                    ?: throw IOException(t(R.string.err_rename_to, file.finalName))
+        }
+        val pending = created.filter { it.writtenAs != it.finalName }
+        val originals = pending.mapNotNull { file ->
+            val id = findChild(dirId(file.dir, create = false), file.finalName) ?: return@mapNotNull null
+            if (!file.replace) throw IOException(t(R.string.err_rename_to, file.finalName))
+            documentUri(id) to file.finalName
+        }
+        commitWithBackups(
+            originals,
+            rename = ::renameDocument,
+            delete = { DocumentsContract.deleteDocument(resolver, it) },
+            discardNew = ::deleteCreated,
+            onBackupLeft = { Tasks.log(t(R.string.log_backup_left, it)) },
+        ) {
+            for (file in pending) {
+                file.uri = renameDocument(file.uri, file.finalName)
+                // 一部のプロバイダは競合時に勝手に連番を付ける。
+                val id = findChild(dirId(file.dir, create = false), file.finalName)
+                if (id != DocumentsContract.getDocumentId(file.uri)) throw IOException(t(R.string.err_rename_to, file.finalName))
             }
         }
-        // 中身を移して空になった、このセッションで作ったフォルダを消す
-        createdDirs.forEach { dir -> findChild(rootId, dir, directory = true)?.let { if (isEmpty(it)) delete(it) } }
         created.clear()
-        createdDirs.clear()
+        cleanupDirectories()
     }
+
+    private fun renameDocument(uri: Uri, name: String): Uri =
+        DocumentsContract.renameDocument(resolver, uri, name) ?: throw IOException(t(R.string.err_rename_to, name))
 
     /**
      * このセッションで作ったフォルダの中身がすべて、まだ無い同じフォルダへ移る場合は、フォルダごと名前を変える
@@ -146,7 +209,7 @@ class SafOutputTarget(
         created.mapNotNull { it.dir }.distinct().filter { it in createdDirs }.forEach { dir ->
             val files = created.filter { it.dir == dir }
             val target = files.map { it.finalDir }.distinct().singleOrNull() ?: return@forEach
-            if (target == null || target == dir || findChild(rootId, target, directory = true) != null) return@forEach
+            if (target == dir || findChild(rootId, target, directory = true) != null) return@forEach
             val dirUri = documentUri(dirId(dir, create = false))
             val renamed = DocumentsContract.renameDocument(resolver, dirUri, target)
                 ?: throw IOException(t(R.string.err_rename_folder, target))
@@ -164,10 +227,14 @@ class SafOutputTarget(
 
     override fun deleteCreated() {
         created.forEach { runCatching { DocumentsContract.deleteDocument(resolver, it.uri) } }
+        created.clear()
+        cleanupDirectories()
+    }
+
+    private fun cleanupDirectories() {
         createdDirs.forEach { dir ->
             runCatching { findChild(rootId, dir, directory = true)?.let { if (isEmpty(it)) delete(it) } }
         }
-        created.clear()
         createdDirs.clear()
     }
 

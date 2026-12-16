@@ -183,7 +183,7 @@ class ChdWriter(
     }
 
     /** 書いた内容を CHD として [out] に書き出す。呼び出し後はこのオブジェクトを使えない。 */
-    fun finish(metadata: List<ChdMetadata>, out: OutputStream) {
+    fun finish(metadata: List<ChdMetadata>, out: OutputStream, onSize: (Long) -> Unit = {}) {
         if (filled > 0) {
             hunk.fill(0, filled, hunkBytes)
             flushHunk()
@@ -195,6 +195,8 @@ class ChdWriter(
         val firstOffset = HEADER_SIZE + metaSize
         val mapOffset = firstOffset + dataBytes
         val rawDigest = rawSha1.digest()
+        val compressedMap = map(firstOffset)
+        onSize(mapOffset + compressedMap.size)
 
         out.write(header(rawDigest, overallDigest(rawDigest, metadata), mapOffset, if (metadata.isEmpty()) 0 else HEADER_SIZE.toLong()))
         var next = HEADER_SIZE.toLong()
@@ -208,7 +210,7 @@ class ChdWriter(
             out.write(entry.data)
         }
         FileInputStream(dataFile).use { it.copyTo(out, 1 shl 20) }
-        out.write(map(firstOffset))
+        out.write(compressedMap)
     }
 
     private fun header(rawDigest: ByteArray, overallDigest: ByteArray, mapOffset: Long, metaOffset: Long): ByteArray {

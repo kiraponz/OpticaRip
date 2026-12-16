@@ -114,7 +114,7 @@ object Pregap {
 
 object CueSheet {
     /** CUEの FILE 行に書かれたファイル名を順に返す。 */
-    fun referencedFiles(cue: String): List<String> = cue.lineSequence().mapNotNull { line ->
+    fun referencedFiles(cue: String): List<String> = cue.removePrefix("\uFEFF").lineSequence().mapNotNull { line ->
         FILE_LINE.find(line.trim())?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
     }.toList()
 

@@ -90,11 +90,7 @@ class MainUiState {
     var importResult by mutableStateOf<List<String>?>(null)
     var verifyChoices by mutableStateOf<List<SavedDisc>?>(null)
     var convertChoices by mutableStateOf<List<SavedDisc>?>(null)
-    /** CHDに変換し終えたディスク。元のファイルを消すか尋ねている間だけ入る。 */
-    var convertDone by mutableStateOf<ConvertDone?>(null)
 }
-
-class ConvertDone(val disc: SavedDisc, val result: ChdResult)
 
 class MainActions(
     val onRip: () -> Unit,
@@ -109,7 +105,8 @@ class MainActions(
     val onConvert: () -> Unit,
     val onConvertDisc: (SavedDisc) -> Unit,
     val onConvertPickFiles: () -> Unit,
-    val onDeleteSources: (ConvertDone) -> Unit,
+    val onDeleteSources: (ChdResult) -> Unit,
+    val onKeepSources: () -> Unit,
     val onAnswer: (Tasks.OverwriteQuestion, OverwriteChoice) -> Unit,
     val onDismissResult: () -> Unit,
 )
@@ -151,7 +148,7 @@ fun MainScreen(ui: MainUiState, task: Tasks.State, actions: MainActions) {
             Spacer(Modifier.height(8.dp))
         }
     }
-    Dialogs(ui, task.question, actions)
+    Dialogs(ui, task, actions)
 }
 
 @Composable
@@ -496,7 +493,8 @@ private fun LogCard(task: Tasks.State) {
 }
 
 @Composable
-private fun Dialogs(ui: MainUiState, question: Tasks.OverwriteQuestion?, actions: MainActions) {
+private fun Dialogs(ui: MainUiState, task: Tasks.State, actions: MainActions) {
+    val question = task.question
     if (question != null) OverwriteDialog(question, actions.onAnswer)
 
     if (ui.showDats) {
@@ -578,24 +576,24 @@ private fun Dialogs(ui: MainUiState, question: Tasks.OverwriteQuestion?, actions
         )
     }
 
-    ui.convertDone?.let { done ->
-        val sources = done.disc.images + listOfNotNull(done.disc.cue)
+    task.conversion?.let { done ->
+        val sources = done.sources
         AlertDialog(
-            onDismissRequest = { ui.convertDone = null },
+            onDismissRequest = actions.onKeepSources,
             title = { Text(stringResource(R.string.convert_done_title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(
                         R.string.convert_done_message,
-                        done.result.path.substringAfterLast('/'),
-                        done.result.sourceBytes / 1_048_576.0,
-                        done.result.chdBytes / 1_048_576.0,
+                        done.path.substringAfterLast('/'),
+                        done.sourceBytes / 1_048_576.0,
+                        done.chdBytes / 1_048_576.0,
                     ))
                     Text(stringResource(R.string.convert_delete_question) + "\n\n" + sources.joinToString("\n") { it.name })
                 }
             },
-            confirmButton = { TextButton(onClick = { ui.convertDone = null; actions.onDeleteSources(done) }) { Text(stringResource(R.string.delete)) } },
-            dismissButton = { TextButton(onClick = { ui.convertDone = null }) { Text(stringResource(R.string.keep_files)) } },
+            confirmButton = { TextButton(onClick = { actions.onKeepSources(); actions.onDeleteSources(done) }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = actions.onKeepSources) { Text(stringResource(R.string.keep_files)) } },
         )
     }
 }

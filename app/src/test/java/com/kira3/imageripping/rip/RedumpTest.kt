@@ -97,6 +97,24 @@ class RedumpTest {
     }
 
     @Test
+    fun rejectsDuplicateAndSwappedTracks() {
+        val a = file("a.bin", 356894832, "aaaa")
+        val b = file("b.bin", 56734944, "bbbb")
+        assertEquals(1, (index().match(listOf(a, a)) as RedumpMatch.Partial).matched)
+        assertEquals(0, (index().match(listOf(b, a)) as RedumpMatch.Partial).matched)
+        assertTrue(index().match(listOf(a, file("cue", 300, "cccc"))) !is RedumpMatch.Verified)
+    }
+
+    @Test
+    fun repeatedAudioIsValidWhenListedTwice() {
+        val silence = DatRom("album", "1.bin", 2352, "", "abcd")
+        val index = RedumpIndex(listOf(Dat("cd", "", listOf(silence, silence.copy(name = "2.bin")))))
+        val track = file("track", 2352, "abcd")
+        val match = index.match(listOf(track, track)) as RedumpMatch.Verified
+        assertEquals(listOf("1.bin", "2.bin"), index.trackNames(match))
+    }
+
+    @Test
     fun partialWhenATrackDiffers() {
         val match = index().match(listOf(file("a.bin", 356894832, "ffff"), file("b.bin", 56734944, "bbbb")))
         assertTrue(match is RedumpMatch.Partial)

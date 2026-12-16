@@ -9,11 +9,26 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
+import java.security.MessageDigest
+import java.security.DigestOutputStream
 import com.kira3.imageripping.R
 import com.kira3.imageripping.t
 
 /** 変換結果。 */
-data class ChdResult(val path: String, val chdBytes: Long, val sourceBytes: Long)
+data class ChdResult(val path: String, val chdBytes: Long, val sourceBytes: Long, val sources: List<SavedFile>)
+
+/** 保存先から読み戻し、エンコーダーが出力したバイト列と比較する。 */
+internal fun verifyWrittenChd(input: InputStream, expected: ByteArray, onBytes: (Int) -> Unit) {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(1 shl 20)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        digest.update(buffer, 0, count)
+        onBytes(count)
+    }
+    if (!digest.digest().contentEquals(expected)) throw IOException(t(R.string.err_chd_mismatch))
+}
 
 /**
  * 保存済みのディスク（CDはBIN + CUE、DVDはISO）をCHDに変換する。
@@ -50,15 +65,16 @@ class ChdConverter(
             val image = disc.images.singleOrNull()?.takeIf { it.extension in ISO_EXTENSIONS }
                 ?: throw RipException(t(R.string.err_need_cue))
             log(t(R.string.log_chd_dvd))
-            return write(disc, image.size) { out, temp, onBytes, check ->
-                open(image).use { ChdEncoder.encodeDvd(it, image.size, temp, out, onBytes, check) }
+            return write(disc, image.size) { out, temp, onBytes, check, onSize ->
+                open(image).use { ChdEncoder.encodeDvd(it, image.size, temp, out, onBytes, check, onSize) }
             }
         }
 
         val total = cdPlan.sumOf { it.frames.toLong() } * CdZlibCodec.MAIN
         val stats = CdStats()
-        val result = write(disc, total) { out, temp, onBytes, check ->
-            ChdEncoder.encodeCd(cdPlan, { open(files.getValue(it)) }, temp, out, onBytes, check, stats)
+        val used = cdPlan.map { files.getValue(it.file) }.distinctBy { it.uri }
+        val result = write(disc.copy(images = used), total) { out, temp, onBytes, check, onSize ->
+            ChdEncoder.encodeCd(cdPlan, { open(files.getValue(it)) }, temp, out, onBytes, check, stats, onSize)
         }
         val dataFrames = cdPlan.filter { !it.isAudio }.sumOf { it.frames.toLong() }
         log(t(R.string.log_chd_ecc, stats.eccFrames, dataFrames))
@@ -68,7 +84,7 @@ class ChdConverter(
     private suspend fun write(
         disc: SavedDisc,
         total: Long,
-        encode: (out: OutputStream, temp: File, onBytes: (Int) -> Unit, check: () -> Unit) -> Unit,
+        encode: (out: OutputStream, temp: File, onBytes: (Int) -> Unit, check: () -> Unit, onSize: (Long) -> Unit) -> Unit,
     ): ChdResult {
         val prefix = disc.folder?.let { "$it/" }.orEmpty()
         val fileName = { base: String -> listOf("$prefix$base.chd") }
@@ -93,21 +109,57 @@ class ChdConverter(
 
         val context = currentCoroutineContext()
         val startedAt = System.nanoTime()
+        var stage = R.string.progress_chd
+        var stageStart = startedAt
         var done = 0L
         var lastReport = 0L
-        val onBytes: (Int) -> Unit = { n ->
-            done += n
+        fun report(label: Int, size: Long, n: Int) {
+            context.ensureActive()
             val now = System.nanoTime()
-            if (now - lastReport > 200_000_000 || done >= total) {
+            if (stage != label) {
+                stage = label
+                stageStart = now
+                done = 0
+                lastReport = 0
+            }
+            done += n
+            if (lastReport == 0L || now - lastReport > 200_000_000 || done == size) {
                 lastReport = now
-                val seconds = (now - startedAt) / 1e9
-                onProgress(RipProgress(t(R.string.progress_chd), done, total, seconds, done / seconds.coerceAtLeast(0.001)))
+                val seconds = (now - stageStart) / 1e9
+                onProgress(RipProgress(t(label), done, size, seconds, done / seconds.coerceAtLeast(0.001)))
             }
         }
+        // 圧縮率は事前に確定しない。元サイズを下回るときは警告し、実際の残量も監視する。
+        val available = tempDir.usableSpace
+        if (available < total) log(t(R.string.log_chd_space, available shr 20, total shr 20))
+        if (available < MIN_FREE) throw IOException(t(R.string.err_chd_space))
         val temp = File.createTempFile("chd", ".tmp", tempDir)
         try {
-            val counter = CountingOutputStream(output.create(path, replace = replace))
-            counter.use { encode(it, temp, onBytes) { context.ensureActive() } }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var nextSpaceCheck = 0L
+            var payload = 0L
+            val counter = CountingOutputStream(DigestOutputStream(output.create(path, replace = replace), digest)) { n ->
+                report(R.string.progress_chd_write, payload, n)
+            }
+            counter.use { out ->
+                encode(out, temp, { n ->
+                    report(R.string.progress_chd, total, n)
+                    if (done >= nextSpaceCheck) {
+                        if (tempDir.usableSpace < MIN_FREE) throw IOException(t(R.string.err_chd_space))
+                        nextSpaceCheck = done + (16L shl 20)
+                    }
+                }, { context.ensureActive() }) { size ->
+                    payload = size
+                    report(R.string.progress_chd_write, size, 0)
+                }
+            }
+            temp.delete()
+            context.ensureActive()
+            report(R.string.progress_chd_verify, counter.count, 0)
+            output.openCreated(path).use { input ->
+                verifyWrittenChd(input, digest.digest()) { report(R.string.progress_chd_verify, counter.count, it) }
+            }
+            context.ensureActive()
             output.commit()
             val seconds = (System.nanoTime() - startedAt) / 1e9
             val sourceBytes = disc.images.sumOf { it.size }
@@ -116,7 +168,7 @@ class ChdConverter(
                 path.substringAfterLast('/'), sourceBytes / 1_048_576.0, counter.count / 1_048_576.0,
                 counter.count * 100.0 / sourceBytes.coerceAtLeast(1),
             ))
-            return ChdResult(path, counter.count, sourceBytes)
+            return ChdResult(path, counter.count, sourceBytes, disc.images + listOfNotNull(disc.cue))
         } catch (e: Throwable) {
             output.deleteCreated()
             throw e
@@ -130,18 +182,20 @@ class ChdConverter(
 
     private val SavedFile.extension get() = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
-    private class CountingOutputStream(private val out: OutputStream) : OutputStream() {
+    private class CountingOutputStream(private val out: OutputStream, private val onBytes: (Int) -> Unit) : OutputStream() {
         var count = 0L
             private set
 
         override fun write(b: Int) {
             out.write(b)
             count++
+            onBytes(1)
         }
 
         override fun write(b: ByteArray, off: Int, len: Int) {
             out.write(b, off, len)
             count += len
+            onBytes(len)
         }
 
         override fun flush() = out.flush()
@@ -149,6 +203,7 @@ class ChdConverter(
     }
 
     companion object {
+        private const val MIN_FREE = 8L shl 20
         private val ISO_EXTENSIONS = setOf("iso", "img")
     }
 }

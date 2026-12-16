@@ -156,6 +156,7 @@ object ChdEncoder {
         onBytes: (Int) -> Unit = {},
         check: () -> Unit = {},
         stats: CdStats = CdStats(),
+        onSize: (Long) -> Unit = {},
     ) {
         ChdWriter(temp, CD_FRAME * CD_FRAMES_PER_HUNK, CD_FRAME, CdZlibCodec(CD_FRAMES_PER_HUNK, stats)).use { writer ->
             val chunk = 64
@@ -179,7 +180,7 @@ object ChdEncoder {
                 }
                 repeat(track.paddedFrames - track.frames) { writer.write(padding) }
             }
-            writer.finish(plan.map { it.metadata() }, out)
+            writer.finish(plan.map { it.metadata() }, out, onSize)
         }
     }
 
@@ -191,6 +192,7 @@ object ChdEncoder {
         out: OutputStream,
         onBytes: (Int) -> Unit = {},
         check: () -> Unit = {},
+        onSize: (Long) -> Unit = {},
     ) {
         if (size <= 0 || size % DVD_SECTOR != 0L) throw RipException(t(R.string.err_iso_size))
         ChdWriter(temp, DVD_HUNK, DVD_SECTOR, ZlibCodec()).use { writer ->
@@ -204,7 +206,7 @@ object ChdEncoder {
                 onBytes(n)
                 left -= n
             }
-            writer.finish(listOf(ChdMetadata("DVD ", byteArrayOf(0))), out)
+            writer.finish(listOf(ChdMetadata("DVD ", byteArrayOf(0))), out, onSize)
         }
     }
 

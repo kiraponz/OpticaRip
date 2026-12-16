@@ -8,6 +8,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -39,11 +40,11 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
 
-        <!-- USB接続のドライブを使うので connectedDevice（USBの権限を得ていることが起動の前提条件） -->
+        <!-- 吸い出しは connectedDevice、ローカルのCHD変換は dataSync -->
         <service
             android:name=".RipService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|dataSync" />
     </application>
 
 </manifest>

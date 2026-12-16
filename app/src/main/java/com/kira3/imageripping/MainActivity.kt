@@ -30,17 +30,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.kira3.imageripping.drive.Diagnostics
-import com.kira3.imageripping.rip.ChdConverter
+import com.kira3.imageripping.rip.ChdResult
 import com.kira3.imageripping.rip.DatParser
 import com.kira3.imageripping.rip.DatStore
-import com.kira3.imageripping.rip.OverwriteChoice
-import com.kira3.imageripping.rip.SafOutputTarget
 import com.kira3.imageripping.rip.SavedDisc
 import com.kira3.imageripping.rip.SavedDiscFinder
 import com.kira3.imageripping.rip.SavedDiscVerifier
 import com.kira3.imageripping.ui.MainActions
 import com.kira3.imageripping.ui.MainScreen
-import com.kira3.imageripping.ui.ConvertDone
 import com.kira3.imageripping.ui.MainUiState
 import com.kira3.imageripping.ui.OpticaRipTheme
 import com.kira3.imageripping.usb.UsbDriveConnection
@@ -59,10 +56,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
     private val ui = MainUiState()
 
-    /** 診断・照合のジョブ（吸い出しは RipService 側で動く）。 */
+    /** 吸い出しとCHD変換は RipService 側で動く。 */
     private var diagnosticsJob: Job? = null
     private var verifyJob: Job? = null
-    private var convertJob: Job? = null
     /** 通知の許可を聞いたあとに吸い出しを始めるための保留。 */
     private var pendingRipFolder: Uri? = null
     /** USB権限が許可されたら実行する処理。 */
@@ -100,7 +96,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickConvertFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) startConvert { it.fromPicked(uris) }
+        if (uris.isNotEmpty()) startConvert(uris)
     }
 
     private val usbReceiver = object : BroadcastReceiver() {
@@ -149,9 +145,12 @@ class MainActivity : ComponentActivity() {
             onVerifyDisc = { disc -> startVerify { disc } },
             onVerifyPickFiles = { pickVerifyFiles.launch(arrayOf("*/*")) },
             onConvert = ::onConvertClicked,
-            onConvertDisc = { disc -> startConvert { disc } },
+            onConvertDisc = { disc ->
+                startConvert((disc.images + listOfNotNull(disc.cue)).map { it.uri }, disc.folder)
+            },
             onConvertPickFiles = { pickConvertFiles.launch(arrayOf("*/*")) },
             onDeleteSources = ::deleteSources,
+            onKeepSources = Tasks::dismissConversion,
             onAnswer = Tasks::answer,
             onDismissResult = Tasks::dismissOutcome,
         )
@@ -260,8 +259,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 保存先から変換できるディスクを探して選んでもらう。保存先が未設定なら先に選んでもらう。 */
+    private val conversionNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        showConversionChoices()
+    }
+
     private fun onConvertClicked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            conversionNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else showConversionChoices()
+    }
+
+    /** 保存先から変換できるディスクを探して選んでもらう。保存先が未設定なら先に選んでもらう。 */
+    private fun showConversionChoices() {
         if (Tasks.isRunning) return
         val folder = writableOutputFolder()
         if (folder == null) {
@@ -279,42 +290,23 @@ class MainActivity : ComponentActivity() {
     private fun writableOutputFolder(): Uri? =
         outputFolder?.takeIf { uri -> contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission } }
 
-    private fun startConvert(disc: (SavedDiscFinder) -> SavedDisc) {
+    private fun startConvert(files: List<Uri>, subfolder: String? = null) {
         val folder = writableOutputFolder() ?: run {
             Tasks.log(t(R.string.no_writable_folder))
             pickFolder.launch(null)
             return
         }
-        if (!Tasks.begin(Tasks.Kind.CONVERT)) return
-        convertJob = lifecycleScope.launch {
-            try {
-                val (source, result) = withContext(Dispatchers.IO) {
-                    val finder = SavedDiscFinder(contentResolver)
-                    val source = disc(finder)
-                    val converter = ChdConverter(
-                        finder, contentResolver, SafOutputTarget(contentResolver, folder), cacheDir,
-                        Tasks::log, Tasks::progress,
-                    ) { conflicts, stage -> Tasks.askOverwrite(conflicts, stage) }
-                    source to converter.convert(source)
-                }
-                Tasks.log("")
-                Tasks.log(t(R.string.log_finished))
-                ui.convertDone = ConvertDone(source, result)
-            } catch (e: CancellationException) {
-                Tasks.log("")
-                Tasks.log(t(R.string.log_cancelled_cleaned))
-            } catch (e: Exception) {
-                Tasks.log("")
-                Tasks.log(t(R.string.log_aborted, e.message ?: e.javaClass.simpleName))
-            } finally {
-                Tasks.end()
-            }
+        if (Tasks.isRunning) return
+        try {
+            RipService.convert(this, folder, files, subfolder)
+        } catch (e: RuntimeException) {
+            Tasks.log(t(R.string.log_aborted, e.message ?: e.javaClass.simpleName))
         }
     }
 
-    private fun deleteSources(done: ConvertDone) {
+    private fun deleteSources(done: ChdResult) {
         lifecycleScope.launch {
-            val sources = done.disc.images + listOfNotNull(done.disc.cue)
+            val sources = done.sources
             val failed = withContext(Dispatchers.IO) { SavedDiscFinder(contentResolver).delete(sources) }
             sources.filter { it !in failed }.forEach { Tasks.log(t(R.string.log_deleted, it.name)) }
             failed.forEach { Tasks.log(t(R.string.log_delete_failed, it.name)) }
@@ -365,16 +357,12 @@ class MainActivity : ComponentActivity() {
 
     private fun onRipClicked() {
         val state = Tasks.state.value
-        if (state.running && state.kind == Tasks.Kind.RIP) {
+        if (state.running && (state.kind == Tasks.Kind.RIP || state.kind == Tasks.Kind.CONVERT)) {
             RipService.cancel(this)
             return
         }
         if (state.running && state.kind == Tasks.Kind.VERIFY) {
             verifyJob?.cancel()
-            return
-        }
-        if (state.running && state.kind == Tasks.Kind.CONVERT) {
-            convertJob?.cancel()
             return
         }
         val folder = outputFolder

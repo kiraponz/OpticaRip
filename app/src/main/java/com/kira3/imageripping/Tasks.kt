@@ -1,6 +1,7 @@
 package com.kira3.imageripping
 
 import android.util.Log
+import com.kira3.imageripping.rip.ChdResult
 import com.kira3.imageripping.rip.ConflictStage
 import com.kira3.imageripping.rip.OverwriteChoice
 import com.kira3.imageripping.rip.RipProgress
@@ -33,6 +34,7 @@ object Tasks {
         /** 画面での回答を待っている問い合わせ。 */
         val question: OverwriteQuestion? = null,
         val outcome: Outcome? = null,
+        val conversion: ChdResult? = null,
         /** 新しい処理を始めるたびに増える。画面はこれが変わったらログ表示をクリアする。 */
         val generation: Int = 0,
     )
@@ -81,8 +83,12 @@ object Tasks {
         question.answer.complete(choice)
     }
 
-    fun end(outcome: Outcome? = null) {
-        mutableState.update { it.copy(running = false, outcome = outcome) }
+    fun end(outcome: Outcome? = null, conversion: ChdResult? = null) {
+        mutableState.update { it.copy(running = false, question = null, outcome = outcome, conversion = conversion) }
+    }
+
+    fun dismissConversion() {
+        mutableState.update { it.copy(conversion = null) }
     }
 
     fun dismissOutcome() {

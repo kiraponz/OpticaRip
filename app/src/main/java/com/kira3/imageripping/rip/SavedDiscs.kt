@@ -11,6 +11,15 @@ import java.util.Locale
 import com.kira3.imageripping.R
 import com.kira3.imageripping.t
 
+/** CUEの順で参照先だけを選ぶ。同名の別ファイルを勝手に選ばない。 */
+internal fun <T> cueSources(names: List<String>, files: List<T>, nameOf: (T) -> String): List<T> {
+    val byName = files.groupBy(nameOf)
+    return names.distinct().mapNotNull { name ->
+        val candidates = byName[name] ?: return@mapNotNull null
+        candidates.singleOrNull() ?: throw IOException(t(R.string.err_ambiguous_source, name))
+    }
+}
+
 /** 保存済みの1ファイル。 */
 data class SavedFile(val name: String, val uri: Uri, val size: Long)
 
@@ -83,17 +92,18 @@ class SavedDiscFinder(private val resolver: ContentResolver) {
 
     /** ユーザーが選んだファイルを1枚分としてまとめる（CUEを選んでいれば、その中の順に並べる）。 */
     fun fromPicked(uris: List<Uri>): SavedDisc {
-        val files = uris.map { uri ->
+        val files = uris.distinct().map { uri ->
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst()) SavedFile(c.getString(0) ?: uri.lastPathSegment ?: "?", uri, if (c.isNull(1)) -1 else c.getLong(1)) else null
             } ?: SavedFile(uri.lastPathSegment ?: "?", uri, -1)
         }
+        if (files.count { it.isCue } > 1) throw IOException(t(R.string.err_multiple_cues))
         val cue = files.firstOrNull { it.isCue }
         val others = files.filter { it !== cue }
         if (cue == null) return SavedDisc(files.first().name.substringBeforeLast('.'), others, null)
-        val order = runCatching { CueSheet.referencedFiles(readText(cue)) }.getOrDefault(emptyList())
-        val sorted = others.sortedBy { order.indexOf(it.name).let { i -> if (i < 0) Int.MAX_VALUE else i } }
-        return SavedDisc(cue.name.substringBeforeLast('.'), sorted, cue, order.filter { name -> others.none { it.name == name } })
+        val order = CueSheet.referencedFiles(readText(cue))
+        val images = cueSources(order, others) { it.name }
+        return SavedDisc(cue.name.substringBeforeLast('.'), images, cue, order - images.map { it.name }.toSet())
     }
 
     /** [files] を削除する。削除できなかったファイルを返す。 */
@@ -150,7 +160,7 @@ class SavedDiscVerifier(
 ) {
     suspend fun verify(disc: SavedDisc): RedumpMatch {
         log(t(R.string.log_verify_header, disc.name))
-        disc.missing.forEach { log(t(R.string.log_cue_missing_file, it)) }
+        disc.missing.firstOrNull()?.let { throw IOException(t(R.string.err_cue_missing, it)) }
         if (disc.images.isEmpty()) throw IOException(t(R.string.err_nothing_to_verify))
 
         val total = disc.totalBytes

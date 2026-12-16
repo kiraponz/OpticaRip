@@ -222,7 +222,7 @@ class RipSession(
         if (base.isBlank() || base == name) return name
         // Redumpのファイル名がこちらの命名規則（"タイトル (Track N).bin" など）と同じときだけ変える
         val expected = fileNames(base)
-        val redumpNames = hashes.map { redump?.lookup(it)?.name }
+        val redumpNames = redump?.trackNames(match) ?: return name
         if (hashes.indices.any { redumpNames[it] != expected[it].substringAfterLast('/') }) {
             say(t(R.string.log_redump_name_format, redumpNames.joinToString()))
             return name

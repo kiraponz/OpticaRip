@@ -190,7 +190,12 @@ class ChdTest {
             data.fill(7, 0, 2048 * 10)
         }
         val out = ByteArrayOutputStream()
-        ChdEncoder.encodeDvd(ByteArrayInputStream(iso), iso.size.toLong(), folder.newFile(), out)
+        var expectedSize = 0L
+        ChdEncoder.encodeDvd(ByteArrayInputStream(iso), iso.size.toLong(), folder.newFile(), out, onSize = {
+            assertEquals(0, out.size())
+            expectedSize = it
+        })
+        assertEquals(out.size().toLong(), expectedSize)
         val reader = TestChdReader(out.toByteArray())
         assertEquals("zlib", reader.codec)
         assertEquals(iso.size.toLong(), reader.logicalBytes)

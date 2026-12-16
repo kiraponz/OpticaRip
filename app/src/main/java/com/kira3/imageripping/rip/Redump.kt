@@ -197,10 +197,13 @@ class RedumpIndex(val dats: List<Dat>) {
     private val bySha1: Map<String, List<Located>> =
         dats.flatMap { dat -> dat.roms.map { Located(it, dat.name) } }.groupBy { it.rom.sha1 }
 
-    /** タイトルごとの、照合対象（CUE以外）のファイル数。 */
-    private val fileCounts: Map<Pair<String, String>, Int> = dats.flatMap { dat ->
-        dat.roms.filter { it.isImage }.map { dat.name to it.game }
-    }.groupingBy { it }.eachCount()
+    // DATの記載順を保持する。同じ無音トラックが複数回登場する場合もそれぞれ1件と数える。
+    private val tracks = dats.asSequence().flatMap { dat ->
+        dat.roms.asSequence().filter { it.isImage }.map { (dat.name to it.game) to it }
+    }.groupBy({ it.first }, { it.second })
+
+    fun trackNames(match: RedumpMatch.Verified) =
+        tracks.getValue(match.dat to match.game).map { it.name }
 
     val isEmpty get() = dats.isEmpty()
 
@@ -213,29 +216,39 @@ class RedumpIndex(val dats: List<Dat>) {
         // ファイルごとに、一致したタイトルの集合を求める（無音トラックなどは複数タイトルに一致しうる）
         val perFile = files.map { file ->
             bySha1[file.sha1.lowercase(Locale.ROOT)].orEmpty()
-                .filter { it.rom.size == file.size || it.rom.size < 0 }
+                .filter { it.rom.isImage && (it.rom.size == file.size || it.rom.size < 0) }
                 .map { it.dat to it.rom.game }
                 .toSet()
         }
-        val common = perFile.reduce { acc, set -> acc intersect set }
-        common.firstOrNull { fileCounts[it] == files.size }?.let { (dat, game) ->
-            return RedumpMatch.Verified(game, dat)
+        val candidates = perFile.flatten().toSet()
+        if (candidates.isEmpty()) return RedumpMatch.NotFound
+        // タイトルごとに同じ位置を1回ずつ照合する。別タイトルの一致数を合算しない。
+        val scores = candidates.map { key ->
+            val expected = tracks.getValue(key)
+            val matched = files.indices.count { i ->
+                val rom = expected.getOrNull(i) ?: return@count false
+                rom.sha1.equals(files[i].sha1, ignoreCase = true) &&
+                    (rom.size < 0 || rom.size == files[i].size)
+            }
+            if (expected.size == files.size && matched == files.size) {
+                return RedumpMatch.Verified(key.second, key.first)
+            }
+            key.second to matched
         }
-        val matched = perFile.count { it.isNotEmpty() }
-        if (matched == 0) return RedumpMatch.NotFound
-        val games = perFile.flatten().groupingBy { it.second }.eachCount()
-            .entries.sortedByDescending { it.value }.map { it.key }
-        return RedumpMatch.Partial(games.take(3), matched, files.size)
+        val best = scores.maxOf { it.second }
+        val games = scores.filter { it.second == best }.map { it.first }.distinct()
+        return RedumpMatch.Partial(games.take(3), best, files.size)
     }
 
     /** 照合してファイルごとの結果と総合の結果を [say] で出し、総合の結果を返す。 */
     fun report(files: List<FileHashes>, say: (String) -> Unit): RedumpMatch {
         say(t(R.string.log_redump_header, dats.joinToString { it.name }))
-        files.forEach { file ->
-            val rom = lookup(file)
-            say(if (rom != null) t(R.string.log_dat_hit, file.fileName, rom.name) else t(R.string.log_dat_miss, file.fileName))
-        }
         val match = match(files)
+        val names = (match as? RedumpMatch.Verified)?.let(::trackNames)
+        files.forEachIndexed { i, file ->
+            val name = names?.get(i) ?: lookup(file)?.name
+            say(if (name != null) t(R.string.log_dat_hit, file.fileName, name) else t(R.string.log_dat_miss, file.fileName))
+        }
         when (match) {
             is RedumpMatch.Verified -> say(t(R.string.log_match, match.game))
             is RedumpMatch.Partial -> say(t(R.string.log_partial_match, match.matched, match.total, match.games.joinToString(" / ")))

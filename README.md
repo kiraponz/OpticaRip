@@ -15,9 +15,9 @@ No PC and no drivers are needed. The app drives the optical drive by sending SCS
   - Finds the combined offset (the drive's read offset plus the disc's write offset) from the data sectors and corrects audio tracks with it
   - Detects protections that deliberately corrupt subchannel Q (such as PS1 LibCrypt) and writes them to an SBI file
 - **DVD ripping**: ISO
-- **Redump verification**: load a DAT from redump.org and the app checks the CRC32 / MD5 / SHA-1 of the ripped files against it. When a disc matches, it can also save the files under the Redump title
+- **Redump verification**: the app computes CRC32, MD5 and SHA-1. It compares the track count, order, SHA-1 and available sizes against the DAT from redump.org. When a disc matches, it can also save the files under the Redump title
 - **System and serial detection**: recognizes PlayStation, PlayStation 2, Sega Saturn, Sega CD / Mega CD, PC Engine CD-ROM², PC-FX, 3DO, Neo Geo CD and CD-i, and uses the serial number and similar information in the file names
-- **CHD conversion**: converts ripped BIN / CUE or ISO files to CHD (v5, zlib compression)
+- **CHD conversion**: converts ripped BIN / CUE or ISO files to CHD (v5, zlib compression) in the background. The app reads the saved CHD back and checks its SHA-256 against the encoded output before offering to delete source files. Keep SBI files separately.
 - **Drive diagnostics**: checks which commands and read methods the connected drive supports
 
 ### Requirements
@@ -79,9 +79,9 @@ PC もドライバも要りません。アプリが USB Mass Storage（Bulk-Only
   - データセクタから結合オフセット（ドライブの読み取りオフセット + ディスクの書き込みオフセット）を求めて、音声トラックを補正します
   - サブチャネル Q を意図的に壊した保護（PS1 の LibCrypt）を検出し、SBI ファイルに書き出します
 - **DVD の吸い出し**: ISO
-- **Redump との照合**: redump.org の DAT を読み込むと、吸い出したファイルの CRC32 / MD5 / SHA-1 を照合します。一致したらタイトル名で保存することもできます
+- **Redump との照合**: CRC32 / MD5 / SHA-1 を計算し、トラック数、順序、SHA-1、サイズ（記載がある場合）を redump.org の DAT と照合します。一致したらタイトル名で保存することもできます
 - **機種と型番の判定**: PlayStation、PlayStation 2、セガサターン、メガCD、PCエンジン CD-ROM²、PC-FX、3DO、ネオジオCD、CD-i を見分け、型番などをファイル名に使います
-- **CHD への変換**: 吸い出した BIN / CUE や ISO を CHD（v5、zlib 圧縮）に変換します
+- **CHD への変換**: 吸い出した BIN / CUE や ISO を バックグラウンドで CHD（v5、zlib 圧縮）に変換します。保存した CHD を読み戻し、変換時の SHA-256 と一致した場合に元ファイルを削除するか確認します。SBI は別途保管してください。
 - **ドライブの診断**: 接続したドライブが対応しているコマンドや読み取り方法を調べます
 
 ### 必要なもの

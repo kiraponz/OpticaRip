@@ -11,8 +11,8 @@
     <string name="output_folder">保存先: %1$s</string>
     <string name="change_folder">変更</string>
     <string name="progress_format">%1$s  %2$.1f%%  %3$.2f MiB/s  残り %4$s</string>
-    <string name="channel_progress">吸い出しの進捗</string>
-    <string name="channel_done">吸い出しの完了</string>
+    <string name="channel_progress">ディスク処理の進捗</string>
+    <string name="channel_done">ディスク処理の結果</string>
     <string name="ripping">吸い出し中</string>
     <string name="preparing">準備中…</string>
     <string name="rip_done">吸い出し完了: %1$s</string>
@@ -86,4 +86,14 @@
     <string name="convert_delete_question">元のファイルを削除しますか？ 削除すると元に戻せません。</string>
     <string name="keep_files">残す</string>
     <string name="delete">削除</string>
+    <string name="err_ambiguous_source">同名のファイルが複数あります。%1$s を1つだけ選択してください。</string>
+    <string name="err_multiple_cues">CUEは一度に1つだけ選択してください。</string>
+    <string name="err_restore">元の名前に戻せませんでした。退避した .bak ファイルを保管してください: %1$s</string>
+    <string name="log_backup_left">元のファイルがバックアップとして残っています: %1$s</string>
+    <string name="convert_failed">CHD変換に失敗しました</string>
+    <string name="err_chd_mismatch">保存したCHDが変換結果と一致しません。</string>
+    <string name="log_chd_space">内部ストレージの空きは %1$d MiB、入力は %2$d MiB です。圧縮率によっては容量が不足します。</string>
+    <string name="err_chd_space">CHDの一時ファイルを作る内部ストレージの空き容量が不足しています。</string>
+    <string name="progress_chd_write">CHD書き込み</string>
+    <string name="progress_chd_verify">保存したCHDを照合中</string>
 </resources>
