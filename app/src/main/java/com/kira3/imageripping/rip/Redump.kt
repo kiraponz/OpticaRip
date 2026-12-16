@@ -191,6 +191,14 @@ sealed class RedumpMatch {
     data object NotFound : RedumpMatch()
 }
 
+/** Dreamcast GD-ROM の Redump 変換に使う1タイトル分の DAT 情報。 */
+data class DreamcastDatEntry(
+    val dat: String,
+    val game: String,
+    val tracks: List<DatRom>,
+    val cue: DatRom?,
+)
+
 class RedumpIndex(val dats: List<Dat>) {
     private data class Located(val rom: DatRom, val dat: String)
 
@@ -202,8 +210,22 @@ class RedumpIndex(val dats: List<Dat>) {
         dat.roms.asSequence().filter { it.isImage }.map { (dat.name to it.game) to it }
     }.groupBy({ it.first }, { it.second })
 
+    private val cues = dats.asSequence().flatMap { dat ->
+        dat.roms.asSequence().filter { !it.isImage }.map { (dat.name to it.game) to it }
+    }.associate { it }
+
     fun trackNames(match: RedumpMatch.Verified) =
         tracks.getValue(match.dat to match.game).map { it.name }
+
+    /** Track 1 の SHA-1 と総トラック数から Dreamcast DAT エントリ候補を探す。 */
+    fun findDreamcastEntries(track1Sha1: String, trackCount: Int): List<DreamcastDatEntry> =
+        tracks.entries.mapNotNull { (key, roms) ->
+            if (roms.size == trackCount && roms.firstOrNull()?.sha1.equals(track1Sha1, ignoreCase = true)) {
+                DreamcastDatEntry(key.first, key.second, roms, cues[key])
+            } else {
+                null
+            }
+        }
 
     val isEmpty get() = dats.isEmpty()
 

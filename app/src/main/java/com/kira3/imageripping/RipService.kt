@@ -144,6 +144,7 @@ class RipService : Service() {
                                 confirmOverwrite = ::confirmOverwrite,
                                 redump = runCatching { DatStore.forApp(this@RipService).loadIndex() }.getOrNull(),
                                 useRedumpNames = useRedumpNames,
+                                tempDir = cacheDir,
                             ).run()
                         }
                     }

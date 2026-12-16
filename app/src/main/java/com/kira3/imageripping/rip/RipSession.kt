@@ -1,14 +1,17 @@
 package com.kira3.imageripping.rip
 
+import com.kira3.imageripping.drive.GdRomDrivers
 import com.kira3.imageripping.drive.OffsetDetector
 import com.kira3.imageripping.drive.OpticalDrive
 import com.kira3.imageripping.scsi.Cdb
+import com.kira3.imageripping.scsi.InquiryData
 import com.kira3.imageripping.scsi.Profiles
 import com.kira3.imageripping.scsi.RawSector
 import com.kira3.imageripping.scsi.ScsiCheckConditionException
 import com.kira3.imageripping.scsi.Toc
 import com.kira3.imageripping.scsi.TocEntry
 import kotlinx.coroutines.CancellationException
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,6 +43,8 @@ class RipSession(
     private val redump: RedumpIndex? = null,
     /** Redumpと一致したら、そのタイトル名でファイルを保存する。 */
     private val useRedumpNames: Boolean = false,
+    /** GD-ROM 吸い出し時の一時作業ディレクトリ（未指定時は通常CD扱い）。 */
+    private val tempDir: File? = null,
 ) {
     /** 既存のファイルを置き換えるか（ユーザーが「上書き」を選んだとき）。 */
     private var replace = false
@@ -78,13 +83,31 @@ class RipSession(
         profile?.let { say(t(R.string.log_disc, Profiles.name(it))) }
 
         val isCd = profile?.let { Profiles.isCd(it) } ?: ((toc.leadOut?.lba ?: Int.MAX_VALUE) < 400_000)
-        return if (isCd) ripCd(toc) else ripIso()
+        return if (isCd) ripCd(toc, inquiry) else ripIso()
     }
 
-    private suspend fun ripCd(toc: Toc): RipResult {
+    private suspend fun ripCd(toc: Toc, inquiry: InquiryData): RipResult {
         val firstData = toc.tracks.firstOrNull { it.isData }
         val disc = identify(firstData?.lba) { drive.readUserData(it) }
         val detectedName = detectName(disc)
+
+        if (disc.system == DiscSystem.DREAMCAST && toc.tracks.size >= 2 && toc.tracks[0].isData && !toc.tracks[1].isData) {
+            val gdDriver = GdRomDrivers.match(inquiry, drive)
+            if (gdDriver != null && tempDir != null) {
+                return GdRomRipSession(
+                    driver = gdDriver,
+                    output = output,
+                    tempDir = tempDir,
+                    detectedName = detectedName,
+                    log = ::say,
+                    onProgress = onProgress,
+                    confirmOverwrite = confirmOverwrite,
+                    redump = redump,
+                    useRedumpNames = useRedumpNames,
+                ).run()
+            }
+            say(t(R.string.log_gdrom_unsupported_drive))
+        }
 
         val modes = toc.tracks.filter { it.isData }.associate { it.track to detectMode(it, toc) }
         val pregaps = toc.tracks.drop(1).associate { track -> track.track to detectPregap(track, toc) }

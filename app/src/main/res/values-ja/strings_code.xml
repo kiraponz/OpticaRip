@@ -161,6 +161,8 @@
     <string name="log_usb_interface">インターフェース: class=%02X subclass=%02X protocol=%02X</string>
     <string name="log_usb_permission_denied">USBの権限が拒否されました</string>
     <string name="log_verify_header">■ 照合: %1$s</string>
+    <string name="log_verify_batch_item">[%1$d/%2$d] %3$s</string>
+    <string name="log_verify_batch_summary">■ まとめ（全%1$d枚）: 一致 %2$d / 一部一致 %3$d / 未一致 %4$d / エラー %5$d</string>
     <string name="log_will_overwrite">→ 上書きします</string>
     <string name="no_absent">なし</string>
     <string name="offset_err_audio_read">データセクタを音声として読めません（%1$s）</string>
@@ -191,10 +193,45 @@
     <string name="system_ps1">PlayStation</string>
     <string name="system_ps2">PlayStation 2</string>
     <string name="system_saturn">セガサターン</string>
+    <string name="system_dreamcast">ドリームキャスト</string>
     <string name="system_mega_cd">メガCD</string>
     <string name="system_pc_engine">PCエンジン CD-ROM²</string>
     <string name="system_pc_fx">PC-FX</string>
     <string name="system_3do">3DO</string>
     <string name="system_neo_geo_cd">ネオジオCD</string>
     <string name="system_cd_i">CD-i</string>
+    <string name="diag_sec_gdrom">GD-ROM 対応</string>
+    <string name="diag_gdrom_gt40n_ok">ドリームキャスト GD-ROM 吸い出し対応（%1$s） ✓</string>
+    <string name="diag_gdrom_gt40n_ng">⚠ GT40N を検出しましたが GD-ROM 制御コマンドの疎通に失敗しました（%1$s）</string>
+    <string name="diag_gdrom_unsupported_drive">⚠ ドリームキャスト GD-ROM を検出しました。すべて吸い出すには対応ドライブ（HL-DT-ST DVDRAM GT40N FW 1.00 など）が必要です。このドライブでは LD 領域のみの吸い出しが可能です。</string>
+    <string name="log_gdrom_unsupported_drive">⚠ ドリームキャスト GD-ROM を検出しました。すべて吸い出すには対応ドライブ（HL-DT-ST DVDRAM GT40N FW 1.00 など）が必要です。このドライブでは LD 領域のみ吸い出します。</string>
+    <string name="log_gdrom_start">■ ドリームキャスト GD-ROM フルディスク吸い出し（%1$s）</string>
+    <string name="log_gdrom_phase_ld">[フェーズ1] LD 領域を吸い出し中…</string>
+    <string name="log_gdrom_phase_hd_discover">[フェーズ2] Subcode-Q から HD トラック構成を検出中…</string>
+    <string name="log_gdrom_phase_hd_data">[フェーズ3] HD データトラックを吸い出し中…</string>
+    <string name="log_gdrom_gear_up">"  LBA %2$d で速度を %1$d KB/s に引き上げました"</string>
+    <string name="log_gdrom_armed_outer">"  LBA %1$d で外周ストリーマー用フックを設定しました"</string>
+    <string name="log_gdrom_outer_start">"  外周ストリーマー（100:00:00〜122:03:74）に切り替え中…"</string>
+    <string name="log_gdrom_outer_retry">"  外周リトライ %1$d/%2$d: 残り %3$d セクタを再取得中…"</string>
+    <string name="log_gdrom_outer_done">"  外周ストリーミング完了: %1$d/%2$d セクタ（欠損 %3$d、最大バッチ %4$d/160）"</string>
+    <string name="log_gdrom_restored">揮発性 RAM を復元しました（TOC 一致=%1$s、LD LBA 0=%2$s）</string>
+    <string name="log_gdrom_restore_warn">⚠ 揮発性 RAM の復元に失敗しました（%1$s）。ドライブの電源を入れ直してください。</string>
+    <string name="log_gdrom_ld_reread_pass">"  LD トラック2 再読パス %1$d: %2$s"</string>
+    <string name="log_gdrom_converting_redump">Redump BIN/CUE へ変換中: %1$s</string>
+    <string name="log_gdrom_reread_pregap">"  トラック %1$d のプリギャップをドライブから再読中…"</string>
+    <string name="log_gdrom_reread_audio">"  トラック %1$d の音声（INDEX 00 込み）をドライブから再読中…"</string>
+    <string name="log_gdrom_audio_aligned">"  トラック %1$d の音声オフセットを補正しました（%2$+d サンプル） ✓"</string>
+    <string name="log_gdrom_track_mismatch">⚠ トラック %1$d が Redump DAT と一致しませんでした</string>
+    <string name="log_gdrom_convert_error">⚠ Redump 変換に失敗しました: %1$s</string>
+    <string name="log_gdrom_fallback_gdi">→ GDI 形式で保存します</string>
+    <string name="log_gdrom_no_dat_entry">一致するドリームキャスト DAT が見つからないため GDI 形式で保存します</string>
+    <string name="err_gdrom_no_space">GD-ROM の一時ファイル用ストレージ空き容量が不足しています（空き %1$d MB、約 1500 MB 必要）</string>
+    <string name="progress_gdrom_track">GD-ROM トラック %1$d</string>
+    <string name="progress_gdrom_outer">GD-ROM 外周</string>
+    <string name="log_gdi_convert_header">■ オフライン GDI → Redump 変換: %1$s</string>
+    <string name="progress_gdi_convert">GDI → Redump</string>
+    <string name="err_gdi_invalid">GDI ファイルが不正です（トラック数が 3 未満）</string>
+    <string name="err_gdi_sector_size">2352 バイトセクタの GDI のみ対応しています</string>
+    <string name="err_gdi_no_dat_match">一致するドリームキャスト Redump DAT が見つかりませんでした</string>
+    <string name="err_gdi_track_needs_disc">トラック %1$d はオフライン変換で DAT と一致しませんでした（元ディスクから INDEX 00 を再読する必要があります）</string>
 </resources>

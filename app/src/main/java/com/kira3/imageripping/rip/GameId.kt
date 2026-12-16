@@ -10,6 +10,7 @@ enum class DiscSystem(@StringRes private val labelRes: Int) {
     PS1(R.string.system_ps1),
     PS2(R.string.system_ps2),
     SATURN(R.string.system_saturn),
+    DREAMCAST(R.string.system_dreamcast),
     MEGA_CD(R.string.system_mega_cd),
     PC_ENGINE(R.string.system_pc_engine),
     PC_FX(R.string.system_pc_fx),
@@ -37,6 +38,7 @@ object GameId {
         val boot = readUserData(dataStart)
         parseSaturnHeader(boot)?.let { return DiscId(DiscSystem.SATURN, it) }
         if (isSaturn(boot)) return DiscId(DiscSystem.SATURN, null)
+        if (isDreamcast(boot)) return DiscId(DiscSystem.DREAMCAST, parseDreamcastHeader(boot))
         if (isMegaCd(boot)) return DiscId(DiscSystem.MEGA_CD, parseMegaCdHeader(boot))
         if (is3do(boot)) return DiscId(DiscSystem.THREE_DO, parse3doLabel(boot))
         if (isPcFx(boot)) return DiscId(DiscSystem.PC_FX, null)
@@ -85,6 +87,18 @@ object GameId {
     fun parseSaturnHeader(sector: ByteArray): String? {
         if (!isSaturn(sector)) return null
         return printable(sector, 0x20, 10)
+    }
+
+    /** データトラック先頭セクタがドリームキャストの IP.BIN かどうか。 */
+    fun isDreamcast(sector: ByteArray) = sector.startsWith("SEGA SEGAKATANA ")
+
+    /**
+     * ドリームキャストの IP.BIN（LBA 0 または LBA 45000）から型番（0x40 からの10バイト、例: HDR-0028）を読む。
+     * 型番がなければ 0x80 からのタイトル（128バイト）を返す。
+     */
+    fun parseDreamcastHeader(sector: ByteArray): String? {
+        if (!isDreamcast(sector)) return null
+        return printable(sector, 0x40, 10) ?: printable(sector, 0x80, 128)
     }
 
     /** メガCD（SEGA CD、32X CD を含む）のブートセクタ。先頭が `SEGADISCSYSTEM  `。 */

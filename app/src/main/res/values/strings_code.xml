@@ -161,6 +161,8 @@
     <string name="log_usb_interface">Interface: class=%02X subclass=%02X protocol=%02X</string>
     <string name="log_usb_permission_denied">USB permission was denied</string>
     <string name="log_verify_header">■ Verify: %1$s</string>
+    <string name="log_verify_batch_item">[%1$d/%2$d] %3$s</string>
+    <string name="log_verify_batch_summary">■ Summary (%1$d discs): %2$d matched, %3$d partial, %4$d not found, %5$d error</string>
     <string name="log_will_overwrite">→ Overwriting</string>
     <string name="no_absent">no</string>
     <string name="offset_err_audio_read">Can\'t read a data sector as audio (%1$s)</string>
@@ -191,10 +193,45 @@
     <string name="system_ps1">PlayStation</string>
     <string name="system_ps2">PlayStation 2</string>
     <string name="system_saturn">Sega Saturn</string>
+    <string name="system_dreamcast">Dreamcast</string>
     <string name="system_mega_cd">Sega CD / Mega CD</string>
     <string name="system_pc_engine">PC Engine CD-ROM² / TurboGrafx-CD</string>
     <string name="system_pc_fx">PC-FX</string>
     <string name="system_3do">3DO</string>
     <string name="system_neo_geo_cd">Neo Geo CD</string>
     <string name="system_cd_i">CD-i</string>
+    <string name="diag_sec_gdrom">GD-ROM support</string>
+    <string name="diag_gdrom_gt40n_ok">Dreamcast GD-ROM ripping supported (%1$s) ✓</string>
+    <string name="diag_gdrom_gt40n_ng">⚠ GT40N detected, but GD-ROM control commands failed (%1$s)</string>
+    <string name="diag_gdrom_unsupported_drive">⚠ Dreamcast GD-ROM detected. A compatible drive (e.g. HL-DT-ST DVDRAM GT40N FW 1.00) is required to rip the full disc; this drive can only read the LD area.</string>
+    <string name="log_gdrom_unsupported_drive">⚠ Dreamcast GD-ROM detected. A compatible drive (e.g. HL-DT-ST DVDRAM GT40N FW 1.00) is required to rip the full disc; only the LD area can be ripped with this drive.</string>
+    <string name="log_gdrom_start">■ Dreamcast GD-ROM full-disc rip (%1$s)</string>
+    <string name="log_gdrom_phase_ld">[Phase 1] Ripping LD area…</string>
+    <string name="log_gdrom_phase_hd_discover">[Phase 2] Discovering HD tracks via Subcode-Q…</string>
+    <string name="log_gdrom_phase_hd_data">[Phase 3] Ripping HD data tracks…</string>
+    <string name="log_gdrom_gear_up">"  Geared up speed to %1$d KB/s at LBA %2$d"</string>
+    <string name="log_gdrom_armed_outer">"  Armed outer-edge hook at LBA %1$d"</string>
+    <string name="log_gdrom_outer_start">"  Switching to outer-edge streamer (100:00:00–122:03:74)…"</string>
+    <string name="log_gdrom_outer_retry">"  Retry %1$d/%2$d: %3$d outer sectors missing, re-streaming…"</string>
+    <string name="log_gdrom_outer_done">"  Outer-edge stream done: %1$d/%2$d sectors (missing %3$d, max batch %4$d/160)"</string>
+    <string name="log_gdrom_restored">Restored volatile RAM (TOC match=%1$s, LD LBA 0 ok=%2$s)</string>
+    <string name="log_gdrom_restore_warn">⚠ Failed to restore volatile RAM (%1$s). Power-cycle the drive to reset.</string>
+    <string name="log_gdrom_ld_reread_pass">"  LD Track 2 re-read pass %1$d: %2$s"</string>
+    <string name="log_gdrom_converting_redump">Converting to Redump BIN/CUE: %1$s</string>
+    <string name="log_gdrom_reread_pregap">"  Re-reading Track %1$d pregap from drive…"</string>
+    <string name="log_gdrom_reread_audio">"  Re-reading Track %1$d audio (including INDEX 00) from drive…"</string>
+    <string name="log_gdrom_audio_aligned">"  Track %1$d audio aligned (shift %2$+d samples) ✓"</string>
+    <string name="log_gdrom_track_mismatch">⚠ Track %1$d did not match the Redump DAT</string>
+    <string name="log_gdrom_convert_error">⚠ Redump conversion failed: %1$s</string>
+    <string name="log_gdrom_fallback_gdi">→ Falling back to GDI format</string>
+    <string name="log_gdrom_no_dat_entry">No matching Dreamcast DAT entry found; saving in GDI format</string>
+    <string name="err_gdrom_no_space">Not enough free internal storage for GD-ROM temporary files (%1$d MB available, ~1500 MB required)</string>
+    <string name="progress_gdrom_track">GD-ROM Track %1$d</string>
+    <string name="progress_gdrom_outer">GD-ROM Outer</string>
+    <string name="log_gdi_convert_header">■ Offline GDI → Redump conversion: %1$s</string>
+    <string name="progress_gdi_convert">GDI → Redump</string>
+    <string name="err_gdi_invalid">Invalid GDI file (fewer than 3 tracks)</string>
+    <string name="err_gdi_sector_size">Only 2352-byte sector GDI tracks are supported</string>
+    <string name="err_gdi_no_dat_match">No matching Dreamcast Redump DAT entry found for this GDI</string>
+    <string name="err_gdi_track_needs_disc">Track %1$d could not be matched offline (requires re-reading INDEX 00 from the original disc)</string>
 </resources>

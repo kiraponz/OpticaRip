@@ -68,6 +68,18 @@ class DiscIdentifyTest {
     }
 
     @Test
+    fun identifiesDreamcast() {
+        val boot = sector(
+            0 to "SEGA SEGAKATANA SEGA ENTERPRISES",
+            0x40 to "HDR-0028  ",
+            0x80 to "JLEAGUE PRO SOCCER CLUB MAKER",
+        )
+        assertEquals(DiscId(DiscSystem.DREAMCAST, "HDR-0028"), GameId.identify(0, disc(mapOf(0 to boot))))
+        val titleOnly = sector(0 to "SEGA SEGAKATANA ", 0x80 to "MY DREAMCAST GAME")
+        assertEquals(DiscId(DiscSystem.DREAMCAST, "MY DREAMCAST GAME"), GameId.identify(0, disc(mapOf(0 to titleOnly))))
+    }
+
+    @Test
     fun identifies3do() {
         val header = sector(0x28 to "CD-ROM").also { s ->
             s[0] = 1; s[6] = 1

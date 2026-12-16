@@ -1,5 +1,6 @@
 package com.kira3.imageripping.drive
 
+import com.kira3.imageripping.rip.GameId
 import com.kira3.imageripping.scsi.Cdb
 import com.kira3.imageripping.scsi.IsoVolumeDescriptor
 import com.kira3.imageripping.scsi.Profiles
@@ -30,6 +31,12 @@ class Diagnostics(
         if (!inquiry.isOpticalDrive) {
             log(t(R.string.diag_not_optical, inquiry.peripheralType))
             return
+        }
+
+        val gdDriver = GdRomDrivers.match(inquiry, drive)
+        if (gdDriver != null) {
+            section(t(R.string.diag_sec_gdrom))
+            gdDriver.probeSupport(log)
         }
 
         section(t(R.string.diag_sec_tur))
@@ -76,6 +83,13 @@ class Diagnostics(
         val isCd = profile?.let { Profiles.isCd(it) }
             ?: ((toc?.leadOut?.lba ?: Int.MAX_VALUE) < 400_000)
         if (isCd) {
+            if (firstData != null && gdDriver == null) {
+                val boot = runCatching { drive.readUserData(firstData.lba) }.getOrNull()
+                if (boot != null && GameId.isDreamcast(boot)) {
+                    section(t(R.string.diag_sec_gdrom))
+                    log(t(R.string.diag_gdrom_unsupported_drive))
+                }
+            }
             rawReadChecks(dataStart, toc)
         } else {
             log("")
